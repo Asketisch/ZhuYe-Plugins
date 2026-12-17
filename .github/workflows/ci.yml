@@ -33,7 +33,17 @@ jobs:
       - name: Dry-run packaging across all releasable plugins
         run: |
           set -euo pipefail
-          for p in kms shell git-tools computer-use memory-distill code-search browser remote-connect plugin-demo; do
+          # 修复原因/依据:可发布插件清单此前硬编码,新增插件须手工同步本段,
+          # 漏改即 CI 漏 dry-run。改为从 catalog.toml 按 kind 动态派生(SSOT)。
+          PLUGINS="$(python3 - <<'PY'
+          import tomllib
+          data = tomllib.load(open("plugins/catalog.toml", "rb"))
+          print(" ".join(p["dir"] for p in data["plugins"]
+                         if p.get("kind") in ("binary-release", "example")))
+          PY
+          )"
+          echo "releasable plugins: $PLUGINS"
+          for p in $PLUGINS; do
             ./scripts/build_plugin.sh --plugin "$p" --dry-run --package
           done
 

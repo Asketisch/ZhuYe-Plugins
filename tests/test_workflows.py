@@ -36,8 +36,10 @@ class WorkflowsTest(unittest.TestCase):
             if entry["kind"] not in ("binary-release", "example"):
                 continue
             p = entry["dir"]
+            # release-plugin.yml 会对所有可发布腿(含 target=any 的 plugin-demo)
+            # 传入 --locked,此处一并覆盖以免脚手架参数漂移。
             res = subprocess.run(
-                [str(ROOT / "scripts" / "build_plugin.sh"), "--plugin", p, "--dry-run", "--package"],
+                [str(ROOT / "scripts" / "build_plugin.sh"), "--plugin", p, "--locked", "--dry-run", "--package"],
                 capture_output=True,
                 text=True,
             )

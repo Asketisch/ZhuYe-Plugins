@@ -9,19 +9,22 @@ PLUGIN_PACKAGER_LIB_ONLY=1 source "${SCRIPT_DIR}/package_plugin.sh"
 DEMO_WASM="${ROOT}/plugins/plugin-demo/wasm/rust"
 DEMO_DIR="${ROOT}/plugins/plugin-demo"
 OUT_DIR="dist"
+CARGO_FLAGS=(--locked)
 DO_BUILD=1
 DO_PACKAGE=0
 DRY_RUN=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --locked) shift ;;
+    --offline) CARGO_FLAGS+=(--offline); shift ;;
     --package) DO_PACKAGE=1; shift ;;
     --archive-only) DO_BUILD=0; DO_PACKAGE=1; shift ;;
     --out-dir) OUT_DIR="${2:?--out-dir requires path}"; shift 2 ;;
     --out-dir=*) OUT_DIR="${1#*=}"; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--package] [--archive-only] [--out-dir <dir>] [--dry-run]"
+      echo "Usage: $0 [--locked] [--offline] [--package] [--archive-only] [--out-dir <dir>] [--dry-run]"
       exit 0
       ;;
     *) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
@@ -50,7 +53,7 @@ if [[ "$DO_BUILD" -eq 1 ]]; then
   fi
   for proj in zhuye-demo-hook zhuye-demo-tool; do
     echo "── Building $proj (wasm32-wasip2) ──"
-    (cd "$DEMO_WASM/$proj" && cargo build --release --target wasm32-wasip2)
+    (cd "$DEMO_WASM/$proj" && cargo build --release "${CARGO_FLAGS[@]}" --target wasm32-wasip2)
     mkdir -p "${DEMO_DIR}/bin"
     install_copy "$DEMO_WASM/$proj/target/wasm32-wasip2/release/${proj//-/_}.wasm" \
       "${DEMO_DIR}/bin/${proj}.wasm"

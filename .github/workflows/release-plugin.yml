@@ -7,19 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       plugin:
+        # 修复原因/依据:GitHub workflow_dispatch 的 choice options 只能静态硬编码,
+        # 新增插件须手工同步、漏改即下拉缺项。改用 string 输入,非法名由
+        # resolve_release_matrix.py 校验并 fail-loudly(SSOT 仍以 catalog.toml 为准)。
         description: Plugin directory name in plugins/catalog.toml
         required: true
-        type: choice
-        options:
-          - kms
-          - shell
-          - git-tools
-          - computer-use
-          - memory-distill
-          - code-search
-          - browser
-          - remote-connect
-          - plugin-demo
+        type: string
       dry_run:
         description: Build & verify checksums without creating a GitHub Release
         required: false
@@ -128,7 +121,9 @@ jobs:
           TARGET="${{ matrix.target }}"
           EXTRA="${{ matrix.extra_args }}"
           if [ "$TARGET" = "any" ]; then
-            ./scripts/build_plugin.sh --plugin "$PLUGIN" --package --out-dir release-assets
+            # 修复原因/依据:any 腿此前缺 --locked,依赖解析不受 Cargo.lock 约束,
+            # 与其余平台腿的复现性口径不一致。
+            ./scripts/build_plugin.sh --plugin "$PLUGIN" --locked --package --out-dir release-assets
           else
             ./scripts/build_plugin.sh --plugin "$PLUGIN" --target "$TARGET" --locked --package --out-dir release-assets ${EXTRA}
           fi
