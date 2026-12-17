@@ -1,0 +1,7 @@
+{
+  "remote-connect": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-remote-host",
+    "args": ["--mcp"],
+    "timeout_secs": 30
+  }
+}

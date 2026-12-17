@@ -1,0 +1,203 @@
+{
+  "name": "zhuye-plugins",
+  "owner": {
+    "name": "ZhuYe",
+    "url": "https://github.com/Asketisch/ZhuYe-Plugins"
+  },
+  "plugins": [
+    {
+      "name": "kms",
+      "version": "0.1.0",
+      "description": "Local Markdown knowledge base (multi-wiki pagination, grep search, dream)",
+      "source": {
+        "source": "directory",
+        "path": "./plugins/kms"
+      },
+      "category": "shared",
+      "tags": [
+        "kms",
+        "knowledge",
+        "wiki",
+        "notes"
+      ],
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "release_tag": "kms-v0.1.0",
+      "strict": true
+    },
+    {
+      "name": "shell",
+      "version": "0.1.0",
+      "description": "Resident shell session pool (background processes, incremental output, stdin, kill)",
+      "source": {
+        "source": "directory",
+        "path": "./plugins/shell"
+      },
+      "category": "shared",
+      "tags": [
+        "shell",
+        "terminal",
+        "long-running"
+      ],
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "release_tag": "shell-v0.1.0",
+      "strict": true
+    },
+    {
+      "name": "git-tools",
+      "version": "0.1.0",
+      "description": "Git workflow helpers (branch/PR/diff probing, checkpoint snapshots, auto-checkpoint)",
+      "source": {
+        "source": "directory",
+        "path": "./plugins/git-tools"
+      },
+      "category": "shared",
+      "tags": [
+        "git",
+        "checkpoint",
+        "pr"
+      ],
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "release_tag": "git-tools-v0.1.0",
+      "strict": true
+    },
+    {
+      "name": "computer-use",
+      "version": "0.1.0",
+      "description": "Screen capture, mouse, and keyboard control (xcap + enigo)",
+      "source": {
+        "source": "directory",
+        "path": "./plugins/computer-use"
+      },
+      "category": "shared",
+      "tags": [
+        "computer-use",
+        "screenshot",
+        "automation"
+      ],
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "release_tag": "computer-use-v0.1.0",
+      "strict": true
+    },
+    {
+      "name": "memory-distill",
+      "version": "0.1.0",
+      "description": "On-device GGUF memory distillation and two-stage semantic consolidation",
+      "source": {
+        "source": "directory",
+        "path": "./plugins/memory-distill"
+      },
+      "category": "shared",
+      "tags": [
+        "memory",
+        "distill",
+        "gguf",
+        "local-llm",
+        "consolidate"
+      ],
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "release_tag": "memory-distill-v0.1.0",
+      "strict": true
+    },
+    {
+      "name": "code-search",
+      "version": "0.1.0",
+      "description": "Persistent code index search (coidx-compatible HTTP/MCP, remote + local modes)",
+      "source": {
+        "source": "directory",
+        "path": "./plugins/code-search"
+      },
+      "category": "shared",
+      "tags": [
+        "code-search",
+        "index",
+        "trigram",
+        "coidx",
+        "symbols"
+      ],
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "release_tag": "code-search-v0.1.0",
+      "strict": true
+    },
+    {
+      "name": "browser",
+      "version": "0.2.0",
+      "description": "CLI-only: Controlled browser discovery & external MCP proxy shim (Desktop bundles CEF OSR)",
+      "source": {
+        "source": "directory",
+        "path": "./plugins/browser"
+      },
+      "category": "cli",
+      "tags": [
+        "browser",
+        "cdp",
+        "interface",
+        "cef"
+      ],
+      "hosts": [
+        "cli"
+      ],
+      "release_tag": "browser-v0.2.0",
+      "strict": true
+    },
+    {
+      "name": "remote-connect",
+      "version": "0.1.2",
+      "description": "Desktop-only: Tailscale P2P shared workspaces & SSH remote host Sidecar",
+      "source": {
+        "source": "directory",
+        "path": "./plugins/remote-connect"
+      },
+      "category": "desktop",
+      "tags": [
+        "remote",
+        "tailscale",
+        "ssh",
+        "p2p",
+        "workspace"
+      ],
+      "hosts": [
+        "desktop"
+      ],
+      "release_tag": "remote-connect-v0.1.2",
+      "strict": true
+    },
+    {
+      "name": "demo",
+      "version": "0.1.0",
+      "description": "Full-capability demo (commands / sub-agents / skills / hooks / MCP / WASM)",
+      "source": {
+        "source": "directory",
+        "path": "./plugins/plugin-demo"
+      },
+      "category": "shared",
+      "tags": [
+        "example",
+        "demo"
+      ],
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "release_tag": "plugin-demo-v0.1.0",
+      "strict": true
+    }
+  ]
+}

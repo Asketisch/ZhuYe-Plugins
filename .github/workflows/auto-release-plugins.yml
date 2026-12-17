@@ -1,0 +1,101 @@
+name: Auto Release Changed Plugins
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/**'
+      - 'crates/**'
+      - 'wit/**'
+      - '.github/workflows/release-plugin.yml'
+      - '.github/workflows/auto-release-plugins.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release-plugins-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    name: detect modified plugins
+    runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.changed.outputs.plugins }}
+      has_changes: ${{ steps.changed.outputs.has_changes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CHANGED_JSON="$(python3 scripts/detect_changed_plugins.py --base "${{ github.event.before }}" --head "${{ github.sha }}" --json)"
+          PENDING_JSON="$(python3 - "$CHANGED_JSON" <<'PY'
+          import json, subprocess, sys, tomllib
+          from pathlib import Path
+
+          changed = json.loads(sys.argv[1])
+          pending = []
+          for p in changed:
+              ver = tomllib.loads(Path(f"plugins/{p}/plugin.toml").read_text(encoding="utf-8"))["version"]
+              tag = f"{p}-v{ver}"
+              exists = subprocess.run(["git", "ls-remote", "--tags", "origin", f"refs/tags/{tag}"], capture_output=True, text=True).stdout.strip()
+              if exists:
+                  print(f"Skipping {p}: tag {tag} already published on origin", file=sys.stderr)
+              else:
+                  pending.append(p)
+          print(json.dumps(pending))
+          PY
+          )"
+          echo "plugins=${PENDING_JSON}" >> "$GITHUB_OUTPUT"
+          if [ "$PENDING_JSON" = "[]" ]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    name: Release ${{ matrix.plugin }}
+    needs: [detect]
+    if: needs.detect.outputs.has_changes == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        plugin: ${{ fromJSON(needs.detect.outputs.plugins) }}
+    uses: ./.github/workflows/release-plugin.yml
+    with:
+      plugin: ${{ matrix.plugin }}
+      publish: true
+
+  refresh-catalog-fallback:
+    name: Refresh floating catalog release
+    needs: [detect]
+    if: always() && needs.detect.outputs.has_changes == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/sync_catalog.py --check
+          mkdir -p catalog-assets
+          cp plugins-index.json catalog-assets/plugins-index.json
+          cp plugins/catalog.toml catalog-assets/catalog.toml
+          (cd catalog-assets && sha256sum plugins-index.json catalog.toml > SHA256SUMS.txt)
+          if gh release view catalog >/dev/null 2>&1; then
+            gh release upload catalog catalog-assets/* --clobber
+          else
+            gh release create catalog catalog-assets/* --title "ZhuYe Plugins Catalog Index" --notes "Floating index pointing to each plugin's latest independent release tag." --latest=false
+          fi

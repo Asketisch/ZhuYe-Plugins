@@ -1,0 +1,40 @@
+[package]
+name = "remote-host"
+version = "0.1.2"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe 独立远程连接与跨设备工作区共享 Sidecar 插件二进制（Tailscale P2P / HTTP / SSH / MCP）"
+
+[lints]
+workspace = true
+
+[lib]
+name = "zhuye_remote_host"
+path = "src/lib.rs"
+
+[[bin]]
+name = "zhuye-remote-host"
+path = "src/main.rs"
+
+[dependencies]
+zhuye-remote-ipc = { workspace = true }
+zhuye-protocol = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tokio-tungstenite = { workspace = true }
+futures-util = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+portable-pty = { workspace = true }
+tempfile = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+parking_lot = { workspace = true }
+dirs = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+url = { workspace = true }
+mimalloc = { workspace = true }

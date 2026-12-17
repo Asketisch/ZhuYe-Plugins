@@ -1,0 +1,191 @@
+name: Release Single Plugin
+
+on:
+  push:
+    tags:
+      - '*-v[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Plugin directory name in plugins/catalog.toml
+        required: true
+        type: choice
+        options:
+          - kms
+          - shell
+          - git-tools
+          - computer-use
+          - memory-distill
+          - code-search
+          - browser
+          - remote-connect
+          - plugin-demo
+      dry_run:
+        description: Build & verify checksums without creating a GitHub Release
+        required: false
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      plugin:
+        description: Plugin directory name in plugins/catalog.toml
+        required: true
+        type: string
+      publish:
+        description: Publish tag & GitHub Release if true
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-plugin-${{ github.ref }}-${{ inputs.plugin || 'tag' }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  resolve:
+    name: resolve plugin matrix
+    runs-on: ubuntu-latest
+    outputs:
+      plugin: ${{ steps.meta.outputs.plugin }}
+      manifest_name: ${{ steps.meta.outputs.manifest_name }}
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      kind: ${{ steps.meta.outputs.kind }}
+      matrix: ${{ steps.meta.outputs.matrix }}
+      should_publish: ${{ steps.mode.outputs.should_publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify catalog SSOT
+        run: python3 scripts/sync_catalog.py --check
+      - id: meta
+        name: Resolve target plugin metadata & matrix
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            python3 scripts/resolve_release_matrix.py --tag "${{ github.ref_name }}" --github-output "$GITHUB_OUTPUT"
+          else
+            python3 scripts/resolve_release_matrix.py --plugin "${{ inputs.plugin }}" --github-output "$GITHUB_OUTPUT"
+          fi
+      - id: mode
+        name: Decide publish mode
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_call" ] && [ "${{ inputs.publish }}" = "true" ]; then
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" != "true" ]; then
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build ${{ needs.resolve.outputs.plugin }} (${{ matrix.target }})
+    needs: [resolve]
+    strategy:
+      fail-fast: true
+      matrix:
+        include: ${{ fromJSON(needs.resolve.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target == 'any' && 'wasm32-wasip2' || matrix.target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Setup Linux deps (computer-use)
+        if: needs.resolve.outputs.plugin == 'computer-use' && contains(matrix.target, 'linux')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config libclang-dev libxcb1-dev libxrandr-dev \
+            libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev \
+            libgbm-dev
+      - name: Setup cmake/clang (memory-distill)
+        if: needs.resolve.outputs.plugin == 'memory-distill'
+        shell: bash
+        run: |
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y cmake build-essential clang libclang-dev
+          fi
+      - name: Build & package plugin archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          PLUGIN="${{ needs.resolve.outputs.plugin }}"
+          TARGET="${{ matrix.target }}"
+          EXTRA="${{ matrix.extra_args }}"
+          if [ "$TARGET" = "any" ]; then
+            ./scripts/build_plugin.sh --plugin "$PLUGIN" --package --out-dir release-assets
+          else
+            ./scripts/build_plugin.sh --plugin "$PLUGIN" --target "$TARGET" --locked --package --out-dir release-assets ${EXTRA}
+          fi
+          rm -f release-assets/SHA256SUMS.txt
+          ls -la release-assets/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-${{ needs.resolve.outputs.plugin }}-${{ matrix.target }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Verify & publish ${{ needs.resolve.outputs.tag }}
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: plugin-${{ needs.resolve.outputs.plugin }}-*
+          path: release-assets
+          merge-multiple: true
+      - name: Merge & verify SHA256SUMS.txt
+        run: |
+          python3 scripts/merge_release_checksums.py \
+            --assets-dir release-assets \
+            --plugin "${{ needs.resolve.outputs.plugin }}" \
+            --version "${{ needs.resolve.outputs.version }}"
+          cat release-assets/SHA256SUMS.txt
+      - name: Create per-plugin Release (${{ needs.resolve.outputs.tag }})
+        if: needs.resolve.outputs.should_publish == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve.outputs.tag }}
+          name: ${{ needs.resolve.outputs.plugin }} v${{ needs.resolve.outputs.version }}
+          generate_release_notes: true
+          make_latest: 'false'
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/*
+      - name: Refresh floating catalog index release (`catalog`)
+        if: needs.resolve.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/sync_catalog.py --check
+          mkdir -p catalog-assets
+          cp plugins-index.json catalog-assets/plugins-index.json
+          cp plugins/catalog.toml catalog-assets/catalog.toml
+          (cd catalog-assets && sha256sum plugins-index.json catalog.toml > SHA256SUMS.txt)
+          if gh release view catalog >/dev/null 2>&1; then
+            gh release upload catalog catalog-assets/* --clobber
+          else
+            gh release create catalog catalog-assets/* --title "ZhuYe Plugins Catalog Index" --notes "Floating index pointing to each plugin's latest independent release tag." --latest=false
+          fi

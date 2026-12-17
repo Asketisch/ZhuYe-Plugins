@@ -1,0 +1,89 @@
+[workspace]
+resolver = "2"
+# plugin-demo WASM crates are independent wasm32-wasip2 builds excluded from native workspace.
+exclude = [
+    "plugins/plugin-demo/wasm",
+    "plugins/plugin-demo/wasm/rust/zhuye-demo-hook",
+    "plugins/plugin-demo/wasm/rust/zhuye-demo-tool",
+]
+members = [
+    "crates/kms",
+    "crates/shell",
+    "crates/git-tools",
+    "crates/computer-use",
+    "crates/browser",
+    "crates/code-search",
+    "crates/memory-distill",
+    "crates/remote-ipc",
+    "crates/remote-host",
+]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.89"
+license = "Apache-2.0"
+repository = "https://github.com/Asketisch/ZhuYe-Plugins"
+
+[workspace.lints.clippy]
+all = "deny"
+derivable_impls    = { level = "allow", priority = 10 }
+needless_lifetimes = { level = "allow", priority = 10 }
+collapsible_if     = { level = "allow", priority = 10 }
+io_other_error     = { level = "allow", priority = 10 }
+collapsible_match  = { level = "allow", priority = 10 }
+needless_borrow    = { level = "allow", priority = 10 }
+redundant_closure  = { level = "allow", priority = 10 }
+or_fun_call        = { level = "allow", priority = 10 }
+option_if_let_else = { level = "allow", priority = 10 }
+nonminimal_bool    = { level = "allow", priority = 10 }
+manual_div_ceil    = { level = "allow", priority = 10 }
+
+[workspace.dependencies]
+# Core primitive libraries pinned to Asketisch/ZhuYe main
+protocol       = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef4d1b91f6da21b7402d169aa05287cb421a" }
+zhuye-protocol = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef4d1b91f6da21b7402d169aa05287cb421a", package = "protocol" }
+config         = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef4d1b91f6da21b7402d169aa05287cb421a" }
+fs             = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef4d1b91f6da21b7402d169aa05287cb421a" }
+git            = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef4d1b91f6da21b7402d169aa05287cb421a" }
+memory         = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef4d1b91f6da21b7402d169aa05287cb421a" }
+bm25           = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef4d1b91f6da21b7402d169aa05287cb421a" }
+rollout        = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef4d1b91f6da21b7402d169aa05287cb421a" }
+sanitize       = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef4d1b91f6da21b7402d169aa05287cb421a" }
+
+# Local plugin-side IPC contract (mirrors ZhuYe-Desktop crates/remote-ipc)
+zhuye-remote-ipc = { package = "remote-ipc", path = "crates/remote-ipc" }
+
+# Shared external dependencies
+tokio              = { version = "1", features = ["full"] }
+tokio-util         = "0.7"
+tokio-tungstenite  = "0.30"
+futures-util       = "0.3"
+serde              = { version = "1", features = ["derive"] }
+serde_json         = "1"
+thiserror          = "2"
+dirs               = "5"
+reqwest            = { version = "0.13", default-features = false, features = ["json", "stream", "gzip", "rustls", "query", "form"] }
+tracing            = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+url                = "2"
+uuid               = { version = "1", features = ["v4", "v7", "serde"] }
+regex              = "1"
+sha2               = "0.11"
+chrono             = { version = "0.4", features = ["serde"] }
+parking_lot        = "0.12"
+portable-pty       = "0.9.0"
+tempfile           = "3"
+mimalloc           = "0.1"
+wiremock           = "0.6"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.release-fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+opt-level = 2
+incremental = false

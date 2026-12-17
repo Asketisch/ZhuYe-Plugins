@@ -1,0 +1,18 @@
+/target/
+/dist/
+**/*.tar.gz
+**/*.zip
+**/*.sha256
+SHA256SUMS.txt
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+
+# Binary directories hold locally staged builds only (ignore all files except .gitignore and prebuilt plugin-demo wasms)
+plugins/*/bin/*
+!plugins/*/bin/.gitignore
+!plugins/plugin-demo/bin/
+plugins/plugin-demo/bin/*
+!plugins/plugin-demo/bin/*.wasm
+plugins/plugin-demo/wasm/rust/*/target/

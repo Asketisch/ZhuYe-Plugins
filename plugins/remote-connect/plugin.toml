@@ -1,0 +1,60 @@
+name = "remote-connect"
+version = "0.1.2"
+description = "远程连接扩展：提供 Tailscale P2P 同账号工作区/会话协同共享与 SSH 远端主机接入（独立 Sidecar 进程，默认不安装不占用端口）"
+license = "Apache-2.0"
+keywords = ["remote", "tailscale", "ssh", "p2p", "workspace"]
+commands = "./commands"
+skills = "./skills"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "remote-connect-panel", slot = "extension_center", label = "远程连接 (Tailscale / SSH)", description = "管理同 Tailscale 账号共享工作区与 SSH 远端主机接入", command = "/remote" }
+]
+
+[user_config.share_workspaces]
+type = "boolean"
+title = "向同 Tailscale 账号共享打开的工作区"
+description = "开启后，同一 Tailscale 账号下的其他 ZhuYe 桌面端可浏览并恢复本机最近打开的项目工作区与历史会话"
+default = true
+
+[user_config.auto_start_daemon]
+type = "boolean"
+title = "随扩展启动内置 P2P / 状态监听服务"
+description = "开启后，启动 remote-connect Sidecar 时自动监听 P2P 协调端口供同 Tailscale 设备发现"
+default = true
+
+[user_config.listen_port]
+type = "number"
+title = "P2P 状态与协调端口"
+description = "本地 Sidecar 监听的 HTTP/WebSocket P2P 协调端口（默认 4732）"
+default = 4732
+min = 1024
+max = 65535
+
+[user_config.trust_mode]
+type = "string"
+title = "同网对端信任模式（same-user-auto / same-user-plus-token / token-only）"
+description = "same-user-auto：Tailscale WHOIS 同账户登录节点自动互信；same-user-plus-token：同账户且需 Token；token-only：仅凭 Bearer Token 鉴权放行"
+default = "same-user-auto"
+
+[user_config.allow_remote_write]
+type = "boolean"
+title = "允许已授权对端执行读写与交互会话"
+description = "开启后允许通过校验的同账号对端设备读写本机共享工作区、提交对话以及开启 PTY 终端"
+default = true
+
+[user_config.local_cli_pin_submodule]
+type = "boolean"
+title = "SSH 引导锁定当前 submodule CLI 版本"
+description = "开启后安装/修复远端 zhuye CLI 时严格匹配当前桌面端锁定的上游版本"
+default = true
+
+[user_config.manual_peers]
+type = "string"
+title = "手动直连节点列表（逗号分隔 IP[:port]）"
+description = "当 Tailscale CLI 未运行或系统策略限制扫描时，兜底探测固定对端 IP（如 100.107.6.115:4732）"
+default = ""
