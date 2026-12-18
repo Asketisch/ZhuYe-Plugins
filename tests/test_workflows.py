@@ -21,14 +21,27 @@ class WorkflowsTest(unittest.TestCase):
 
         files = sorted(WORKFLOWS.glob("*.yml"))
         self.assertGreaterEqual(len(files), 3)
+        docs = {}
         for wf in files:
             doc = yaml.safe_load(wf.read_text(encoding="utf-8"))
             self.assertIsInstance(doc, dict, wf.name)
             self.assertTrue(doc.get("jobs"), f"{wf.name} missing jobs")
+            docs[wf.name] = doc
+
+        ci = docs["ci.yml"]
+        rust_steps = ci["jobs"]["rust-workspace"]["steps"]
+        toolchain_step = next(s for s in rust_steps if str(s.get("uses", "")).startswith("dtolnay/rust-toolchain"))
+        self.assertNotIn("wasm32-wasip2", toolchain_step["with"].get("components", ""))
+        self.assertIn("wasm32-wasip2", toolchain_step["with"].get("targets", ""))
 
         rel = (WORKFLOWS / "release-plugin.yml").read_text(encoding="utf-8")
         self.assertIn("make_latest: 'false'", rel)
         self.assertIn("merge_release_checksums.py", rel)
+        self.assertIn('if [ -n "${{ inputs.plugin }}" ]', rel)
+        self.assertNotIn('if [ "${{ github.event_name }}" = "push" ]; then\n            python3 scripts/resolve_release_matrix.py', rel)
+
+        auto_rel = docs["auto-release-plugins.yml"]
+        self.assertTrue(auto_rel["jobs"]["release"]["with"].get("skip_catalog_refresh"))
 
     def test_dry_run_packager_all_releasable_plugins(self) -> None:
         catalog = tomllib.loads((ROOT / "plugins" / "catalog.toml").read_text(encoding="utf-8"))

@@ -54,7 +54,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy, wasm32-wasip2
+          components: rustfmt, clippy
+          # 修复原因/依据:wasm32-wasip2 是编译 target 而非 rustup component,
+          # 放在 components 下会导致 dtolnay/rust-toolchain 报 exit 1。
+          targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
       - name: cargo fmt --check
         run: cargo fmt --all -- --check

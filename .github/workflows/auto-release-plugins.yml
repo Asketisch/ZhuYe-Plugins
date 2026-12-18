@@ -17,6 +17,15 @@ on:
       - 'scripts/**'
       - '.github/workflows/release-plugin.yml'
       - '.github/workflows/auto-release-plugins.yml'
+  # 修复原因/依据:首次推送或先前发版 workflow 失败后,按 diff 检测会返回空清单;
+  # 保留 workflow_dispatch(默认只发尚未打 tag 的可发布插件)以便一键补发。
+  workflow_dispatch:
+    inputs:
+      release_all_unpublished:
+        description: Release every releasable plugin whose <dir>-v<version> tag is not on origin yet
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -44,7 +53,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          CHANGED_JSON="$(python3 scripts/detect_changed_plugins.py --base "${{ github.event.before }}" --head "${{ github.sha }}" --json)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.release_all_unpublished }}" = "true" ]; then
+            CHANGED_JSON="$(python3 - <<'PY'
+          import json, tomllib
+          data = tomllib.load(open("plugins/catalog.toml", "rb"))
+          print(json.dumps([p["dir"] for p in data["plugins"] if p.get("kind") in ("binary-release", "example")]))
+          PY
+          )"
+          else
+            CHANGED_JSON="$(python3 scripts/detect_changed_plugins.py --base "${{ github.event.before }}" --head "${{ github.sha }}" --json)"
+          fi
           PENDING_JSON="$(python3 - "$CHANGED_JSON" <<'PY'
           import json, subprocess, sys, tomllib
           from pathlib import Path
@@ -82,11 +100,14 @@ jobs:
     with:
       plugin: ${{ matrix.plugin }}
       publish: true
+      # 修复原因/依据:并发多插件发版时各自刷新 catalog 会并发写同一个 Release 发生竞态,
+      # 统一收口到下方 refresh-catalog 作业在全部发布结束后刷新一次。
+      skip_catalog_refresh: true
 
-  refresh-catalog-fallback:
+  refresh-catalog:
     name: Refresh floating catalog release
-    needs: [detect]
-    if: always() && needs.detect.outputs.has_changes == 'false'
+    needs: [detect, release]
+    if: always() && !cancelled() && needs.detect.result == 'success' && (needs.detect.outputs.has_changes == 'false' || needs.release.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

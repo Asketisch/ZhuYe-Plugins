@@ -29,6 +29,11 @@ on:
         required: false
         type: boolean
         default: true
+      skip_catalog_refresh:
+        description: Skip refreshing floating catalog release (caller refreshes once)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -63,19 +68,31 @@ jobs:
       - id: meta
         name: Resolve target plugin metadata & matrix
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            python3 scripts/resolve_release_matrix.py --tag "${{ github.ref_name }}" --github-output "$GITHUB_OUTPUT"
-          else
+          # 修复原因/依据:auto-release-plugins.yml(on: push) 通过 workflow_call 调用本工作流时,
+          # github.event_name 继承为 "push" 且 ref_name 为 "main",原先只看 event_name 会误走
+          # `--tag main` 报错失败。优先按 inputs.plugin 解析,仅在无 input 时按 tag 解析。
+          if [ -n "${{ inputs.plugin }}" ]; then
             python3 scripts/resolve_release_matrix.py --plugin "${{ inputs.plugin }}" --github-output "$GITHUB_OUTPUT"
+          else
+            python3 scripts/resolve_release_matrix.py --tag "${{ github.ref_name }}" --github-output "$GITHUB_OUTPUT"
           fi
       - id: mode
         name: Decide publish mode
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "should_publish=true" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "workflow_call" ] && [ "${{ inputs.publish }}" = "true" ]; then
-            echo "should_publish=true" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" != "true" ]; then
+          # 修复原因/依据:同理,workflow_call 下 event_name 可能为 "push",不能以此覆盖 inputs.publish。
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ "${{ inputs.dry_run }}" != "true" ]; then
+              echo "should_publish=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_publish=false" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ -n "${{ inputs.publish }}" ]; then
+            if [ "${{ inputs.publish }}" = "true" ]; then
+              echo "should_publish=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_publish=false" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref_type }}" = "tag" ]; then
             echo "should_publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
@@ -169,7 +186,7 @@ jobs:
           files: |
             release-assets/*
       - name: Refresh floating catalog index release (`catalog`)
-        if: needs.resolve.outputs.should_publish == 'true'
+        if: needs.resolve.outputs.should_publish == 'true' && inputs.skip_catalog_refresh != true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
