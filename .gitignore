@@ -9,6 +9,9 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 
+# Local agent skills (per-machine); locked deps tracked via skills-lock.json
+.agents/
+
 # Binary directories hold locally staged builds only (ignore all files except .gitignore and prebuilt plugin-demo wasms)
 plugins/*/bin/*
 !plugins/*/bin/.gitignore
