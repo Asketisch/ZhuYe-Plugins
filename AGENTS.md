@@ -6,7 +6,21 @@
 - `crates/`：独立插件二进制与协议支持 crate（`kms`、`shell`、`git-tools`、`computer-use`、`browser`、`code-search`、`memory-distill`、`remote-ipc`、`remote-host`）。
 - `wit/`：`zhuye:plugin` WASM 组件 WIT 接口定义，供 `plugins/plugin-demo/wasm` 独立编译。
 - `scripts/`：统一插件构建与多架构打包脚本（`package_plugin.sh`、`build_plugin.sh`、`build_*_plugin.sh`）、目录同步器（`sync_catalog.py`）、变更探测器（`detect_changed_plugins.py`）与校验汇总（`merge_release_checksums.py`）。
-- `.claude-plugin/marketplace.json` & `plugins-index.json`：由 `scripts/sync_catalog.py` 自动生成的机器可读索引。
+- `.claude-plugin/marketplace.json` & `plugins-index.json`：由 `scripts/sync_catalog.py` 自动生成的机器可读索引（已纳入 `.agents-map.json` 排除项，不参与治理发现）。
+
+## AGENTS.md 体系导航
+
+本体系按渐进式披露组织：根篇常驻上下文，crate 篇按需展开。**修改任何 crate 前先读该目录的 `AGENTS.md`。**
+
+| 想了解什么 | 读哪个入口 |
+|---|---|
+| KMS 本地知识库 wiki（grep 检索 / dream 固化 / 平台 I/O / MCP server） | [crates/kms/AGENTS.md](crates/kms/AGENTS.md) |
+| 端侧 GGUF 记忆沉淀（两阶段整理 / 候选箱 / 本机 IPC / 双二进制） | [crates/memory-distill/AGENTS.md](crates/memory-distill/AGENTS.md) |
+| `remote-host` Sidecar（远程互联能力承载进程） | [crates/remote-host/AGENTS.md](crates/remote-host/AGENTS.md) |
+| 宿主 ↔ Sidecar 双向 IPC 线格式协议 | [crates/remote-ipc/AGENTS.md](crates/remote-ipc/AGENTS.md) |
+| 近期踩坑与错题本 | [LESSONS.md](LESSONS.md) |
+
+> 其余 crate（`shell` / `git-tools` / `computer-use` / `browser` / `code-search`）与各插件目录暂无独立篇，契约集中在根篇与 `plugins/catalog.toml`；待出现真实跨边界契约或返工信号后再按需建篇。
 
 ## 核心不变量
 
@@ -19,3 +33,23 @@
    - `python3 scripts/sync_catalog.py --check`
    - `python3 -m unittest discover -s tests -v`
    - `cargo check --workspace --all-targets` & `cargo test --workspace`
+
+## 改动同步映射
+
+| 代码改动 | 同步更新 |
+|---|---|
+| `crates/kms/**` | [crates/kms/AGENTS.md](crates/kms/AGENTS.md) |
+| `crates/memory-distill/**` | [crates/memory-distill/AGENTS.md](crates/memory-distill/AGENTS.md) |
+| `crates/remote-host/**` | [crates/remote-host/AGENTS.md](crates/remote-host/AGENTS.md) |
+| `crates/remote-ipc/**` | [crates/remote-ipc/AGENTS.md](crates/remote-ipc/AGENTS.md)；改协议字段时并查 remote-host 篇与不变量 2 的 Desktop 同步要求 |
+| `plugins/catalog.toml` 或任一 `plugins/<dir>/plugin.toml` 版本 | 根篇「核心不变量」1/2；跑 `python3 scripts/sync_catalog.py --check` |
+| `.github/workflows/**` | 根篇「单一发布产物规则」与 `tests/test_workflows.py` 守卫；踩坑见 [LESSONS.md](LESSONS.md) |
+
+其余变更先审查最近祖先篇；无法验证的变化标为待审，不自动删改。
+
+## 自主约束与进化协议
+
+1. **改前读图**：修改代码前先按上方导航只读命中的 crate 篇与（若存在）`LESSONS.md` / `docs/code-standards.md` / `docs/subsystems/*.md`。
+2. **反假绿验收**：修复 Bug 必须先破坏/回退改动，确认新测试真实 `FAIL`（编译错或 skip 不算），再恢复跑绿；修一处 `git grep` 查兄弟点位；不以“main 上也挂”或仅跑单个 `-run` 跳过守卫测试；提交 body 写明实际跑完的命令、结果与未跑项。
+3. **契约同步**：变更公开面、版本/发版契约或 crate 篇所载行为时，同轮按下表更新对应文档的最小差异并校验链接有效。
+4. **错题沉淀与下沉**：发生返工、revert 或用户纠错时，将「规则 + 真实 commit/现象证据 + `Seen N× (日期)`」记入 `LESSONS.md`；同类教训在 ≥3 个不同日期复现即晋升 `docs/code-standards.md`，能机器判定的优先下沉为自动化守卫测试。

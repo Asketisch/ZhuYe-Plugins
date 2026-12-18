@@ -49,6 +49,5 @@
 
 ## 深入阅读
 
-- [crates/integrations/AGENTS.md](../AGENTS.md) —— 外部系统接入层契约
-- [docs/architecture/features.md](../../../docs/architecture/features.md) —— 形态判断决策矩阵
-- [plugins/memory-distill/README.md](../../../plugins/memory-distill/README.md) —— 安装、独立发布与模型许可说明
+- [根篇 AGENTS.md](../../AGENTS.md) —— 仓库目录结构、核心不变量与「不进 SDK facade」边界
+- [plugins/memory-distill/README.md](../../plugins/memory-distill/README.md) —— 安装、独立发布与模型许可说明

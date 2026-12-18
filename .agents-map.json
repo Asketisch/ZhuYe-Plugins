@@ -1,0 +1,15 @@
+{
+  "exclude_dirs": [
+    "plugins-index.json",
+    ".claude-plugin"
+  ],
+  "governance": {
+    "autonomy": {
+      "doc_sync": "auto",
+      "lessons_evolution": "auto",
+      "local_guard": "auto",
+      "global_guard": "propose",
+      "restructure": "propose"
+    }
+  }
+}

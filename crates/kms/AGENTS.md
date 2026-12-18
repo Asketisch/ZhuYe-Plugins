@@ -55,5 +55,5 @@
 
 ## 深入阅读
 
-- [crates/integrations/AGENTS.md](../AGENTS.md) —— 本层定位与「KMS 知识库」契约节
-- [docs/plugins/dev-guide.md](../../../docs/plugins/dev-guide.md) —— 插件挂载形态
+- [根篇 AGENTS.md](../../AGENTS.md) —— 仓库目录结构、核心不变量与「宿主隔离」契约
+- [plugins/kms/README.md](../../plugins/kms/README.md) —— 插件挂载形态与安装说明
