@@ -7,13 +7,12 @@ on:
       - 'plugins/**'
       - 'crates/**'
       - 'wit/**'
-      # 修复原因/依据:纯文档/生成物提交(README、plugins-index.json、catalog 同步
-      # 脚本与 marketplace.json)会改变浮动 catalog 内容,但此前不触发本 workflow,
+      # 修复原因/依据:纯文档/生成物提交(README、plugins-index.json 与 catalog 同步
+      # 脚本)会改变浮动 catalog 内容,但此前不触发本 workflow,
       # 兜底刷新分支也就不会执行 —— 索引与实际 Release 漂移。
       - 'plugins-index.json'
       - 'README.md'
       - 'README.en.md'
-      - '.claude-plugin/**'
       - 'scripts/**'
       - '.github/workflows/release-plugin.yml'
       - '.github/workflows/auto-release-plugins.yml'

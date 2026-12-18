@@ -1,4 +1,4 @@
-"""Unit tests for catalog.toml, plugins-index.json, marketplace.json, and host distinctions."""
+"""Unit tests for catalog.toml, plugins-index.json, and host distinctions."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ class CatalogSyncTest(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
-    def test_generated_index_and_marketplace_match_catalog(self) -> None:
+    def test_generated_index_matches_catalog(self) -> None:
         idx = json.loads((ROOT / "plugins-index.json").read_text(encoding="utf-8"))
         self.assertEqual(idx["repo"], "Asketisch/ZhuYe-Plugins")
         self.assertEqual(idx["catalog_release_tag"], "catalog")
@@ -46,14 +46,9 @@ class CatalogSyncTest(unittest.TestCase):
         self.assertEqual(by_dir["remote-connect"]["release_tag"], "remote-connect-v0.1.2")
         self.assertEqual(by_dir["browser"]["release_tag"], "browser-v0.2.0")
         self.assertEqual(by_dir["plugin-demo"]["name"], "demo")
-
-        mkt = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
-        self.assertEqual(mkt["name"], "zhuye-plugins")
-        names = {p["name"] for p in mkt["plugins"]}
-        self.assertIn("remote-connect", names)
-        self.assertIn("browser", names)
-        self.assertIn("demo", names)
-        self.assertNotIn("web-search", names, "builtin-metadata plugins should not pollute downloadable marketplace")
+        # builtin-metadata entries are catalog metadata only: no release tag, no downloadable assets
+        self.assertNotIn("release_tag", by_dir["web-search"])
+        self.assertNotIn("assets", by_dir["web-search"])
 
 
 if __name__ == "__main__":

@@ -170,37 +170,6 @@ def build_plugins_index(repo_cfg: dict, entries: list[dict]) -> dict:
     }
 
 
-def build_marketplace_manifest(repo_cfg: dict, entries: list[dict]) -> dict:
-    repo = repo_cfg.get("github", "Asketisch/ZhuYe-Plugins")
-    plugins_list = []
-    for e in entries:
-        if e["kind"] not in ("binary-release", "example"):
-            continue
-        hosts = e["hosts"]
-        category = "shared" if hosts == ["cli", "desktop"] else ("cli" if hosts == ["cli"] else "desktop")
-        plugins_list.append(
-            {
-                "name": e["manifest_name"],
-                "version": e["version"],
-                "description": e.get("short_en") or e.get("description", ""),
-                "source": {"source": "directory", "path": f"./plugins/{e['dir']}"},
-                "category": category,
-                "tags": e.get("keywords", []) or list(hosts),
-                "hosts": hosts,
-                "release_tag": e["release_tag"],
-                "strict": True,
-            }
-        )
-    return {
-        "name": "zhuye-plugins",
-        "owner": {
-            "name": "ZhuYe",
-            "url": f"https://github.com/{repo}",
-        },
-        "plugins": plugins_list,
-    }
-
-
 def dl_url(repo: str, tag: str, name: str, ver: str, triple: str, ext: str = "tar.gz") -> str:
     return f"https://github.com/{repo}/releases/download/{tag}/zhuye-plugin-{name}-{ver}-{triple}.{ext}"
 
@@ -409,16 +378,7 @@ def main() -> int:
     index_json = json.dumps(build_plugins_index(repo_cfg, entries), indent=2, ensure_ascii=False) + "\n"
     sync_or_check_file(ROOT / "plugins-index.json", index_json, check_only=args.check, drifted=drifted)
 
-    # 2. .claude-plugin/marketplace.json
-    mkt_json = json.dumps(build_marketplace_manifest(repo_cfg, entries), indent=2, ensure_ascii=False) + "\n"
-    sync_or_check_file(
-        ROOT / ".claude-plugin" / "marketplace.json",
-        mkt_json,
-        check_only=args.check,
-        drifted=drifted,
-    )
-
-    # 3. Root README.md & README.en.md anchor blocks (only when anchors exist)
+    # 2. Root README.md & README.en.md anchor blocks (only when anchors exist)
     readme_specs = [
         (ROOT / "README.md", "zh", "PLUGINS_SHARED_ZH", "PLUGINS_HOST_SPECIFIC_ZH", "PLUGINS_BUILTIN_ZH"),
         (ROOT / "README.en.md", "en", "PLUGINS_SHARED_EN", "PLUGINS_HOST_SPECIFIC_EN", "PLUGINS_BUILTIN_EN"),
@@ -432,7 +392,7 @@ def main() -> int:
         txt = replace_anchor(txt, m_builtin, render_builtin_table(entries, lang), path)
         sync_or_check_file(path, txt, check_only=args.check, drifted=drifted)
 
-    # 4. Per-plugin README download anchors
+    # 3. Per-plugin README download anchors
     for e in entries:
         if e["kind"] != "binary-release":
             continue

@@ -1,7 +1,6 @@
 {
   "exclude_dirs": [
-    "plugins-index.json",
-    ".claude-plugin"
+    "plugins-index.json"
   ],
   "governance": {
     "autonomy": {

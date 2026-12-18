@@ -10,7 +10,7 @@
 #    crates/<pkg>/Cargo.toml 的 version 严格一致；
 # 4. 修改目录、版本或分发形态后运行：
 #      python3 scripts/sync_catalog.py
-#    同步生成 plugins-index.json、.claude-plugin/marketplace.json 与双语 README 矩阵；
+#    同步生成 plugins-index.json 与双语 README 矩阵；
 #    CI 通过 `python3 scripts/sync_catalog.py --check` 强制拦截漂移。
 
 schema_version = 2
