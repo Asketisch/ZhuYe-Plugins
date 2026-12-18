@@ -9,7 +9,7 @@
 
 Unified **standalone plugin repository** for both [ZhuYe](https://github.com/Asketisch/ZhuYe) (CLI / Rust / Python / TypeScript SDK runtime) and [ZhuYe-Desktop](https://github.com/Asketisch/ZhuYe-Desktop) (pure-Rust + GPUI native desktop workbench).
 
-Plugins here use **per-plugin independent builds and releases** (`<plugin>-v<version>` tags plus a floating `catalog` release index with `plugins-index.json`): a plugin is built and released **only when added or updated**, instead of re-bundling every plugin on host releases.
+Plugins here use **per-plugin independent builds and releases** (`<plugin>-v<version>` tags plus a floating `catalog` release index with `plugins-index.json`): pushing a single repo-wide version tag (`v*.*.*`) batch-releases every pending plugin in one run (CI derives each plugin's tag & Release automatically), and a plugin is otherwise built and released **only when added or updated**, instead of re-bundling every plugin on host releases.
 
 ## CLI vs. Desktop Plugin Distinction
 
@@ -28,9 +28,6 @@ Both hosts share the same `plugin.toml` / `.mcp.json` / `hooks.json` format and 
 # Automatically resolves plugins-index.json from Asketisch/ZhuYe-Plugins, verifies SHA256SUMS.txt, and installs
 zhuye plugin install-release kms --scope user
 zhuye plugin enable kms@inline
-
-# Or register this repo as a marketplace source
-zhuye plugin marketplace add zhuye-official --from github --repo Asketisch/ZhuYe-Plugins
 ```
 
 <!-- BEGIN:PLUGINS_SHARED_EN -->
@@ -87,8 +84,9 @@ These **8** directory-backed bundled plugins compile directly into `ZhuYe` and `
 
 ## Independent Release Flow
 
-1. Pushing `<plugin>-v<version>` (e.g. `kms-v0.1.1`, `remote-connect-v0.1.3`) or triggering `release-plugin.yml` manually builds & releases **only that plugin** (`make_latest: 'false'`) with `.tar.gz`, Windows `.zip`, per-archive `.sha256`, and `SHA256SUMS.txt`.
-2. Pushing changes on `main` runs `auto-release-plugins.yml`, which detects modified plugins (`scripts/detect_changed_plugins.py`), releases only changed plugins whose `<dir>-v<version>` release does not yet exist, and refreshes the floating `catalog` release (`plugins-index.json` + `catalog.toml`).
+1. **Batch release (recommended)**: pushing a single repo-wide version tag (e.g. `v0.1.0`) triggers `release-batch.yml` — `scripts/plan_batch_release.py` groups pending plugins by target triple + runner so one hosted machine builds several plugins sequentially (≤ 4 plugins per leg, staying under public-repo concurrency quotas and the 6-hour per-job limit), and CI creates each `<plugin>-v<version>` tag & Release automatically. Never push more than 3 tags in a single push; GitHub Actions silently skips all workflow triggers (see `LESSONS.md`).
+2. Single-plugin release: pushing `<plugin>-v<version>` (e.g. `kms-v0.1.1`, `remote-connect-v0.1.3`) or triggering `release-plugin.yml` manually builds & releases **only that plugin** (`make_latest: 'false'`) with `.tar.gz`, Windows `.zip`, per-archive `.sha256`, and `SHA256SUMS.txt`.
+3. Incremental release: pushing changes on `main` runs `auto-release-plugins.yml`, which detects modified plugins (`scripts/detect_changed_plugins.py`), releases only changed plugins whose `<dir>-v<version>` release does not yet exist, and refreshes the floating `catalog` release (`plugins-index.json` + `catalog.toml`).
 
 ## Contact & License
 

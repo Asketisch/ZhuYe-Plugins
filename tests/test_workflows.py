@@ -43,6 +43,32 @@ class WorkflowsTest(unittest.TestCase):
         auto_rel = docs["auto-release-plugins.yml"]
         self.assertTrue(auto_rel["jobs"]["release"]["with"].get("skip_catalog_refresh"))
 
+    def test_release_batch_groups_builds_and_single_catalog_writer(self) -> None:
+        try:
+            import yaml  # type: ignore[import-not-found]
+        except ImportError:
+            self.skipTest("PyYAML not installed in local Python environment")
+
+        raw = (WORKFLOWS / "release-batch.yml").read_text(encoding="utf-8")
+        doc = yaml.safe_load(raw)
+        # PyYAML(YAML 1.1) 会把 `on:` 键解析为布尔 True
+        trigger = doc.get(True) or doc.get("on") or {}
+        tags = trigger["push"]["tags"]
+        # 批量入口只接受单个大版本 tag;单次 push >3 个 tag 时 Actions 静默不跑(LESSONS.md)
+        self.assertTrue(any(str(t).startswith("v[0-9]") for t in tags))
+        self.assertIn("make_latest: 'false'", raw)
+        self.assertIn("merge_release_checksums.py", raw)
+        self.assertIn("scripts/plan_batch_release.py", raw)
+
+        # catalog 刷新必须单作业收口:其余作业不得直接写浮动 Release
+        self.assertIn("refresh-catalog", doc["jobs"])
+        for job_name, job in doc["jobs"].items():
+            if job_name == "refresh-catalog":
+                continue
+            for step in job.get("steps", []):
+                run = step.get("run") or ""
+                self.assertNotIn("gh release", run, f"job {job_name} must not write the catalog release")
+
     def test_dry_run_packager_all_releasable_plugins(self) -> None:
         catalog = tomllib.loads((ROOT / "plugins" / "catalog.toml").read_text(encoding="utf-8"))
         for entry in catalog["plugins"]:

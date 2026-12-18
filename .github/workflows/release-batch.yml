@@ -1,0 +1,181 @@
+name: Release Batch By Version Tag
+
+# 批量发版入口：单个仓库级大版本 tag（v*.*.*）触发全部尚未发版插件的打包发布。
+# 修复原因/依据（用户契约纠错 2026-12-18）：不得手动逐插件打 tag——GitHub Actions
+# 限制单次 push 超过 3 个 tag 时所有 workflow 静默不跑（实测 7 tag 推送零 run），
+# 且逐插件矩阵（9 插件 × 6 目标 ≈ 55 job，含 18 个 macOS job）必然撞上公共仓库
+# 20 并发 job / macOS 5 并发额度排队。故本 workflow 只接受单个大版本 tag：
+#   1. resolve 用 scripts/plan_batch_release.py 按 (target, runner) 分组合机
+#      （同架构同系统一台 runner 串行打多个插件包），每腿 ≤ 4 个插件，
+#      远离托管 runner 单 job 6 小时上限（排队不回收、执行中不抢占，唯此硬限）；
+#   2. publish 为每个插件创建 <dir>-v<version> tag 与 Release（tag 由 CI 经
+#      softprops 创建，手动零打 tag），下游照旧经浮动 catalog 索引取最新版；
+#   3. catalog 刷新收口为单个 refresh-catalog 作业（LESSONS.md 单写者规则）。
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-batch-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  resolve:
+    name: plan grouped build legs
+    runs-on: ubuntu-latest
+    outputs:
+      legs: ${{ steps.plan.outputs.legs }}
+      plugins: ${{ steps.plan.outputs.plugins }}
+      has_changes: ${{ steps.plan.outputs.has_changes }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: plan
+        run: python3 scripts/plan_batch_release.py --github-output "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.target }} leg${{ matrix.leg }}
+    needs: [resolve]
+    if: needs.resolve.outputs.has_changes == 'true'
+    strategy:
+      # 修复原因/依据:单腿失败(如个别 runner 镜像异常)不应连坐取消其余目标,
+      # 可用 "re-run failed jobs" 只重跑失败腿。
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.resolve.outputs.legs) }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target == 'any' && 'wasm32-wasip2' || matrix.target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Setup Linux deps (computer-use / memory-distill)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config libclang-dev cmake build-essential clang \
+            libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev \
+            libwayland-dev libegl-dev libgbm-dev
+      - name: Build & package plugins sequentially
+        shell: bash
+        env:
+          LEG_TARGET: ${{ matrix.target }}
+          LEG_PLUGINS: ${{ toJSON(matrix.plugins) }}
+        run: |
+          set -euo pipefail
+          COUNT="$(printf '%s' "$LEG_PLUGINS" | jq length)"
+          i=0
+          while [ "$i" -lt "$COUNT" ]; do
+            PLUGIN="$(printf '%s' "$LEG_PLUGINS" | jq -r ".[$i].dir")"
+            EXTRA="$(printf '%s' "$LEG_PLUGINS" | jq -r ".[$i].extra_args")"
+            echo "::group::package $PLUGIN (target=$LEG_TARGET)"
+            mkdir -p "release-assets/$PLUGIN"
+            if [ "$LEG_TARGET" = "any" ]; then
+              ./scripts/build_plugin.sh --plugin "$PLUGIN" --locked --package --out-dir "release-assets/$PLUGIN"
+            else
+              ./scripts/build_plugin.sh --plugin "$PLUGIN" --target "$LEG_TARGET" --locked --package --out-dir "release-assets/$PLUGIN" ${EXTRA}
+            fi
+            # 打包脚本会写临时 SHA256SUMS.txt,publish 作业会按最终资产集复算重建
+            rm -f "release-assets/$PLUGIN/SHA256SUMS.txt"
+            echo "::endgroup::"
+            i=$((i + 1))
+          done
+          find release-assets -type f | sort
+      - uses: actions/upload-artifact@v4
+        with:
+          name: batch-${{ matrix.target }}-leg${{ matrix.leg }}
+          path: release-assets
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Release ${{ matrix.plugin }}
+    needs: [resolve, build]
+    if: needs.resolve.outputs.has_changes == 'true' && needs.build.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.resolve.outputs.plugins) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: batch-*
+          path: batch-assets
+          merge-multiple: true
+      - name: Collect & verify checksums
+        run: |
+          set -euo pipefail
+          PLUGIN="${{ matrix.plugin }}"
+          NAME="${{ matrix.manifest_name }}"
+          VERSION="${{ matrix.version }}"
+          # artifact 内部保留 release-assets/<dir>/<archive> 结构,按清单名+版本归集
+          mkdir -p release-assets
+          find batch-assets -type f -name "zhuye-plugin-${NAME}-${VERSION}-*" \
+            -exec cp {} release-assets/ \; -print
+          ls -la release-assets/
+          python3 scripts/merge_release_checksums.py \
+            --assets-dir release-assets \
+            --plugin "$PLUGIN" \
+            --version "$VERSION"
+          cat release-assets/SHA256SUMS.txt
+      - name: Create per-plugin Release (${{ matrix.tag }})
+        # <dir>-v<version> tag 不存在时由 action 在本 workflow 的 commit 上自动创建
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ matrix.tag }}
+          name: ${{ matrix.plugin }} v${{ matrix.version }}
+          generate_release_notes: true
+          make_latest: 'false'
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/*
+
+  refresh-catalog:
+    name: Refresh floating catalog release
+    needs: [resolve, publish]
+    # 修复原因/依据:publish 为 fail-fast:false 矩阵,个别插件失败(result=failure)
+    # 时其余插件仍已发布,刷新 catalog 让已发布部分对下游可见,优于整体跳过;
+    # 仅在 publish 未执行(skipped/无待发版)且确有变更时跳过。
+    if: >-
+      always() && !cancelled() && needs.resolve.result == 'success' &&
+      (needs.resolve.outputs.has_changes == 'false' ||
+       needs.publish.result == 'success' || needs.publish.result == 'failure')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/sync_catalog.py --check
+          mkdir -p catalog-assets
+          cp plugins-index.json catalog-assets/plugins-index.json
+          cp plugins/catalog.toml catalog-assets/catalog.toml
+          (cd catalog-assets && sha256sum plugins-index.json catalog.toml > SHA256SUMS.txt)
+          if gh release view catalog >/dev/null 2>&1; then
+            gh release upload catalog catalog-assets/* --clobber
+          else
+            gh release create catalog catalog-assets/* --title "ZhuYe Plugins Catalog Index" --notes "Floating index pointing to each plugin's latest independent release tag." --latest=false
+          fi

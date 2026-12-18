@@ -10,7 +10,7 @@
   <a href="#参与贡献与联系"><img src="https://img.shields.io/badge/contact-song.jobmail%40gmail.com-2ea44f?style=flat-square" alt="联系邮箱"></a>
 </p>
 
-烛夜（ZhuYe）家族的**统一独立插件仓库**，集中收录面向 [ZhuYe](https://github.com/Asketisch/ZhuYe)（CLI / Rust & Python / TypeScript SDK 运行时）与 [ZhuYe-Desktop](https://github.com/Asketisch/ZhuYe-Desktop)（纯 Rust + GPUI 原生桌面端）的可独立分发插件，并采用 **按插件独立构建与独立发布**（`<plugin>-v<version>` + 浮动目录索引 `catalog` / `plugins-index.json`）：仅当某个插件新增或源码/清单变更时才会独立发布该插件的新版本，不随宿主机主版本重复打包全部插件。
+烛夜（ZhuYe）家族的**统一独立插件仓库**，集中收录面向 [ZhuYe](https://github.com/Asketisch/ZhuYe)（CLI / Rust & Python / TypeScript SDK 运行时）与 [ZhuYe-Desktop](https://github.com/Asketisch/ZhuYe-Desktop)（纯 Rust + GPUI 原生桌面端）的可独立分发插件，并采用 **按插件独立构建与独立发布**（`<plugin>-v<version>` + 浮动目录索引 `catalog` / `plugins-index.json`）：既支持推送单个仓库级大版本 tag（`v*.*.*`）一键批量发布全部未发版插件（CI 自动派生各插件 tag 与 Release），也支持仅当某个插件新增或源码/清单变更时独立发布该插件的新版本，不随宿主机主版本重复打包全部插件。
 
 ## CLI 与 Desktop 插件差异说明
 
@@ -31,9 +31,6 @@
 # 从本仓库按本机架构自动解析 catalog 并下载校验直装（默认指向 Asketisch/ZhuYe-Plugins）
 zhuye plugin install-release kms --scope user
 zhuye plugin enable kms@inline
-
-# 或把本仓库注册为官方 marketplace 后按需浏览/安装
-zhuye plugin marketplace add zhuye-official --from github --repo Asketisch/ZhuYe-Plugins
 ```
 
 <!-- BEGIN:PLUGINS_SHARED_ZH -->
@@ -91,8 +88,9 @@ zhuye plugin marketplace add zhuye-official --from github --repo Asketisch/ZhuYe
 ## 独立发版机制
 
 - **触发方式**：
-  1. 推送 `<plugin>-v<version>` tag（如 `kms-v0.1.1`、`remote-connect-v0.1.3`）或手动 `workflow_dispatch` `release-plugin.yml`；
-  2. 推送到 `main` 时由 `auto-release-plugins.yml` 自动比对改动路径（`detect_changed_plugins.py`），仅针对发生变更且尚未发布的插件版本触发构建并创建对应 GitHub Release（`make_latest: 'false'`，绝不互相覆盖）。
+  1. **批量发版（推荐）**：推送单个仓库级大版本 tag（如 `v0.1.0`）触发 `release-batch.yml`——`plan_batch_release.py` 按「目标三元组 + runner」分组合机串行构建所有尚未发布的插件（每腿 ≤ 4 个插件，避开公共仓库并发额度与单 job 6 小时上限），CI 自动为每个插件创建 `<plugin>-v<version>` tag 与对应 Release；注意单次 push 不要携带超过 3 个 tag，否则 GitHub Actions 会静默跳过全部触发（见 `LESSONS.md`）；
+  2. 单插件发版：推送 `<plugin>-v<version>` tag（如 `kms-v0.1.1`、`remote-connect-v0.1.3`）或手动 `workflow_dispatch` `release-plugin.yml`；
+  3. 增量补发：推送到 `main` 时由 `auto-release-plugins.yml` 自动比对改动路径（`detect_changed_plugins.py`），仅针对发生变更且尚未发布的插件版本触发构建并创建对应 GitHub Release（`make_latest: 'false'`，绝不互相覆盖）。
 - **统一索引**：每次独立发布完成后同步更新浮动 `catalog` Release 内的 `plugins-index.json`（与仓内根目录 `plugins-index.json` 保持一致），CLI 与 Desktop 均自动发现每个插件的最新独立 tag 与 `SHA256SUMS.txt`。
 
 ## 参与贡献与联系

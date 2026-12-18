@@ -5,6 +5,16 @@
 
 ## 问题定性与复现
 
+**单次 push 超过 3 个 tag 时 GitHub Actions 会静默跳过该 push 的全部 workflow 触发，批量发版必须走单个大版本 tag。**
+- 2026-12-18：单次 push 7 个 `*-v0.1.0` tag（kms/shell/git-tools/computer-use/memory-distill/code-search/plugin-demo）后 `release-plugin.yml` 运行数为 0（workflow 为 active、tag 均已在远端、main 分支 push 触发正常）；改为逐 tag 单独 push 才能触发。
+- 防呆：`tests/test_workflows.py` 断言 `release-batch.yml` 的触发模式为单个 `v[0-9]*.*.*` 大版本 tag；AGENTS.md 不变量 3 注明单次 push ≤ 3 个 tag。
+- Seen 1× (2026-12-18)。
+
+**批量发版入口必须是单个仓库级大版本 tag（`v*.*.*`），不得手动逐插件打 tag；批量构建必须按「目标三元组 + runner」分组合机并限制单腿长度。**
+- 2026-12-18：用户纠错——逐插件手动推 7 个 tag 的发版方式被否决；改为 `release-batch.yml` 由 CI 派生 `<dir>-v<version>` tag 与 Release（下游经浮动 catalog 索引取最新版不受影响），构建按 `(target, runner)` 分组（computer-use 的 ubuntu-24.04 特例自动隔离出 ubuntu-22.04 老 glibc 组）、每腿 ≤ 4 个插件串行（55 job → 14 job，避开公共仓库 20 并发 / macOS 5 并发额度；托管 runner 排队不取消、执行中不抢占，唯一硬限是单 job 6 小时）。
+- 防呆：`tests/test_plan_batch_release.py` 固化分组/切片/特例隔离语义；`tests/test_workflows.py` 断言批量 workflow 的 catalog 刷新单作业收口。
+- Seen 1× (2026-12-18)。
+
 **被 `workflow_call` 调用的可复用 workflow，发布/解析分支判定必须以 `inputs.*` 是否为空为准，不得用 `github.event_name` / `github.ref_name`。**
 - a83bfdd：`release-plugin.yml` 原以 `event_name = "push"` 区分 tag 发布，但被 `auto-release-plugins.yml` 以 `workflow_call` 调用时 `event_name` 继承为 `"push"`、`ref_name` 继承为 `"main"`，误走 `--tag main` 直接失败（3c09e46 引入，同日返工修复）。
 - 防呆：`tests/test_workflows.py` 断言脚本内存在 `if [ -n "${{ inputs.plugin }}" ]` 且旧判定已移除；新增可复用 workflow 的分支判定时先补一条「模拟 workflow_call 上下文」的用例再实现。
