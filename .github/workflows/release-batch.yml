@@ -44,7 +44,7 @@ jobs:
         run: python3 scripts/plan_batch_release.py --github-output "$GITHUB_OUTPUT"
 
   build:
-    name: Build ${{ matrix.target }} leg${{ matrix.leg }}
+    name: Build ${{ matrix.target }} (${{ matrix.runner }}) leg${{ matrix.leg }}
     needs: [resolve]
     if: needs.resolve.outputs.has_changes == 'true'
     strategy:

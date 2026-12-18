@@ -5,8 +5,8 @@
 
 ## 问题定性与复现
 
-**单次 push 超过 3 个 tag 时 GitHub Actions 会静默跳过该 push 的全部 workflow 触发，批量发版必须走单个大版本 tag。**
-- 2026-12-18：单次 push 7 个 `*-v0.1.0` tag（kms/shell/git-tools/computer-use/memory-distill/code-search/plugin-demo）后 `release-plugin.yml` 运行数为 0（workflow 为 active、tag 均已在远端、main 分支 push 触发正常）；改为逐 tag 单独 push 才能触发。
+**单次 push 超过 3 个 tag 时 GitHub Actions 的 workflow 触发不可靠（实测大量丢失），批量发版必须走单个大版本 tag。**
+- 2026-12-18：单次 push 7 个 `*-v0.1.0` tag（kms/shell/git-tools/computer-use/memory-distill/code-search/plugin-demo）后仅 kms/shell 两个延迟约 7 分钟触发，其余 5 个的触发彻底丢失（workflow 为 active、tag 均已在远端、main 分支 push 触发正常）。且延迟触发的 run 在其 tag 被删除后，对应 Release 从公开 API 消失（或转为不可见草稿），「绿 run」不等于「Release 存活」。
 - 防呆：`tests/test_workflows.py` 断言 `release-batch.yml` 的触发模式为单个 `v[0-9]*.*.*` 大版本 tag；AGENTS.md 不变量 3 注明单次 push ≤ 3 个 tag。
 - Seen 1× (2026-12-18)。
 

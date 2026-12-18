@@ -28,7 +28,7 @@
 2. **宿主隔离与协同**：
    - `browser` 为 CLI 专用（`hosts = ["cli"]`），Desktop 使用内置 CEF OSR `browser-host`。
    - `remote-connect` 为 Desktop 专用（`hosts = ["desktop"]`），`crates/remote-ipc` 必须与 `Asketisch/ZhuYe-Desktop/crates/remote-ipc` 保持线格式协议同步。
-3. **单一发布产物规则**：每次插件发版只构建目标插件，必须同时产出各目标 `.tar.gz`、Windows `.zip`、`.sha256` sidecar 与合并且经文件内容复算的 `SHA256SUMS.txt`，且设置 `make_latest: 'false'`；目录级索引经浮动 `catalog` tag 对外提供。**批量发版入口**：推送单个仓库级大版本 tag（`v<MAJOR>.<MINOR>.<PATCH>`）触发 `release-batch.yml`，由 `scripts/plan_batch_release.py` 按「目标三元组 + runner」分组合机（每腿 ≤ 4 个插件，防单 job 6 小时上限），CI 自动创建各 `<dir>-v<version>` tag 与 Release；手动发版不得单次 push 多个 tag（GitHub Actions 对 >3 tag 的 push 静默不触发，见 LESSONS.md）。
+3. **单一发布产物规则**：每次插件发版只构建目标插件，必须同时产出各目标 `.tar.gz`、Windows `.zip`、`.sha256` sidecar 与合并且经文件内容复算的 `SHA256SUMS.txt`，且设置 `make_latest: 'false'`；目录级索引经浮动 `catalog` tag 对外提供。**批量发版入口**：推送单个仓库级大版本 tag（`v<MAJOR>.<MINOR>.<PATCH>`）触发 `release-batch.yml`，由 `scripts/plan_batch_release.py` 按「目标三元组 + runner」分组合机（每腿 ≤ 4 个插件，防单 job 6 小时上限），CI 自动创建各 `<dir>-v<version>` tag 与 Release；手动发版不得单次 push 多个 tag（GitHub Actions 对 >3 tag 的 push 触发不可靠，实测大量丢失，见 LESSONS.md）。
 4. **本地提交前自检**：
    - `python3 scripts/sync_catalog.py --check`
    - `python3 -m unittest discover -s tests -v`
