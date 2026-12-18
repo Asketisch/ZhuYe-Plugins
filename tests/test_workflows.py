@@ -59,6 +59,10 @@ class WorkflowsTest(unittest.TestCase):
         self.assertIn("make_latest: 'false'", raw)
         self.assertIn("merge_release_checksums.py", raw)
         self.assertIn("scripts/plan_batch_release.py", raw)
+        # publish 矩阵键是 dir/manifest_name/version/tag(来自 plan_batch_release.py),
+        # 不得引用不存在的 matrix.plugin(实测导致 --plugin 为空、发布校验全挂)
+        self.assertIn("${{ matrix.dir }}", raw)
+        self.assertNotIn("${{ matrix.plugin }}", raw)
 
         # catalog 刷新必须单作业收口:其余作业不得直接写浮动 Release
         self.assertIn("refresh-catalog", doc["jobs"])

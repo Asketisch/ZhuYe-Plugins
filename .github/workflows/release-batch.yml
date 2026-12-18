@@ -15,6 +15,8 @@ on:
   push:
     tags:
       - 'v[0-9]*.[0-9]*.[0-9]*'
+  # 手动重跑入口(无需重打 tag);resolve 以 git ls-remote 为准,与触发方式无关
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -103,7 +105,7 @@ jobs:
           retention-days: 7
 
   publish:
-    name: Release ${{ matrix.plugin }}
+    name: Release ${{ matrix.dir }}
     needs: [resolve, build]
     if: needs.resolve.outputs.has_changes == 'true' && needs.build.result == 'success'
     strategy:
@@ -124,7 +126,8 @@ jobs:
       - name: Collect & verify checksums
         run: |
           set -euo pipefail
-          PLUGIN="${{ matrix.plugin }}"
+          # publish 矩阵条目的键来自 plan_batch_release.py: dir/manifest_name/version/tag
+          PLUGIN="${{ matrix.dir }}"
           NAME="${{ matrix.manifest_name }}"
           VERSION="${{ matrix.version }}"
           # artifact 内部保留 release-assets/<dir>/<archive> 结构,按清单名+版本归集
@@ -142,7 +145,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ matrix.tag }}
-          name: ${{ matrix.plugin }} v${{ matrix.version }}
+          name: ${{ matrix.dir }} v${{ matrix.version }}
           generate_release_notes: true
           make_latest: 'false'
           fail_on_unmatched_files: true
