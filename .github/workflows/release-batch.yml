@@ -99,7 +99,8 @@ jobs:
           find release-assets -type f | sort
       - uses: actions/upload-artifact@v4
         with:
-          name: batch-${{ matrix.target }}-leg${{ matrix.leg }}
+          # id 全局唯一(含 runner);(target,leg) 会撞名致 download 合并丢产物(实测)
+          name: batch-${{ matrix.id }}
           path: release-assets
           if-no-files-found: error
           retention-days: 7

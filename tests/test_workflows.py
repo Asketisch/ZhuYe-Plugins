@@ -63,6 +63,9 @@ class WorkflowsTest(unittest.TestCase):
         # 不得引用不存在的 matrix.plugin(实测导致 --plugin 为空、发布校验全挂)
         self.assertIn("${{ matrix.dir }}", raw)
         self.assertNotIn("${{ matrix.plugin }}", raw)
+        # artifact 名必须用全局唯一 leg id:同 target 跨 runner 的两条 leg1 会撞名,
+        # download pattern 合并时同名 artifact 只取其一,静默丢产物(实测)
+        self.assertIn("name: batch-${{ matrix.id }}", raw)
 
         # catalog 刷新必须单作业收口:其余作业不得直接写浮动 Release
         self.assertIn("refresh-catalog", doc["jobs"])

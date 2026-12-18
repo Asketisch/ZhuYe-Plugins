@@ -123,6 +123,9 @@ def plan_batch_release(
         for leg, start in enumerate(range(0, len(members), max_per_leg), start=1):
             legs.append(
                 {
+                    # 全局唯一 id:(target, leg) 在跨 runner 时会撞名(如 computer-use 的
+                    # ubuntu-24.04 腿与 ubuntu-22.04 同目标 leg1),artifact 名必须用它
+                    "id": f"{target}-{runner}-leg{leg}",
                     "target": target,
                     "runner": runner,
                     "leg": leg,

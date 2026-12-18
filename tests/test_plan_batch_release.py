@@ -43,6 +43,15 @@ class PlanBatchReleaseTest(unittest.TestCase):
                 expected_extra = plan_batch_release._resolve_extra_args(member["dir"], leg["target"])
                 self.assertEqual(member["extra_args"], expected_extra)
 
+    def test_leg_ids_are_globally_unique(self) -> None:
+        """(target, leg) 跨 runner 会撞名,artifact 名必须依赖全局唯一 id(实测丢产物)。"""
+        plan = plan_batch_release.plan_batch_release(check_origin=False)
+        ids = [leg["id"] for leg in plan["legs"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        for leg in plan["legs"]:
+            self.assertIn(leg["target"], leg["id"])
+            self.assertIn(leg["runner"], leg["id"])
+
     def test_computer_use_isolated_from_ubuntu_2204_glibc_group(self) -> None:
         """computer-use 在 x86_64-linux 需 ubuntu-24.04,不得混入 ubuntu-22.04 老 glibc 组。"""
         plan = plan_batch_release.plan_batch_release(check_origin=False)

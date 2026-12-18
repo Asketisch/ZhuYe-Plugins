@@ -27,6 +27,11 @@
 
 ## 验证与测试
 
+**矩阵作业写入共享命名空间的产物（artifact 名、tag 名、Release 名）时，名称必须全局唯一，(target, leg) 这类局部编号在跨维度时会撞名。**
+- 2026-12-18：`release-batch.yml` artifact 名用 `batch-<target>-leg<N>`，computer-use 在 x86_64-linux 的 ubuntu-24.04 隔离腿与 ubuntu-22.04 组的 leg1 撞出同名 `batch-x86_64-unknown-linux-gnu-leg1`；download-artifact 按 pattern 合并时同名只取其一，ubuntu-22.04 组 4 个插件（kms/shell/git-tools/memory-distill）的 linux 归档静默缺失 → publish 校验 FileNotFoundError。构建腿全绿，故障只暴露在下游，且「失败插件 = 某一条腿的全体成员」是定位关键。
+- 防呆：`plan_batch_release.py` 为每腿生成含 runner 的全局唯一 `id`，artifact 名用 `batch-${{ matrix.id }}`；`tests/test_plan_batch_release.py` 断言 id 全局唯一，`tests/test_workflows.py` 断言 artifact 命名引用 `matrix.id`。
+- Seen 1× (2026-12-18)。
+
 **矩阵并发发版时，刷新同一外部资源（浮动 `catalog` Release）的步骤必须收口为单个作业串行执行。**
 - a83bfdd：每个插件发布作业各自刷新 catalog Release 会并发写同一个 GitHub Release 产生竞态；修复为 `skip_catalog_refresh: true` 透传给 `release-plugin.yml`，由 `refresh-catalog` 作业在全部发布结束后统一刷新一次。
 - 防呆：`tests/test_workflows.py` 断言 `auto-release-plugins.yml` 的 release job 带 `skip_catalog_refresh`；新增矩阵作业里“每实例各写一份共享资源”的步骤时先评估收口。
