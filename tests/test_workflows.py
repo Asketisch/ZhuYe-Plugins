@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pathlib
 import subprocess
-import sys
 import tomllib
 import unittest
 
@@ -13,14 +12,14 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 
 
 class WorkflowsTest(unittest.TestCase):
-    def test_workflows_parse_and_use_single_plugin_isolation(self) -> None:
+    def test_workflows_tag_only_release_and_single_plugin_isolation(self) -> None:
         try:
             import yaml  # type: ignore[import-not-found]
         except ImportError:
             self.skipTest("PyYAML not installed in local Python environment")
 
         files = sorted(WORKFLOWS.glob("*.yml"))
-        self.assertGreaterEqual(len(files), 3)
+        self.assertEqual([f.name for f in files], ["ci.yml", "release-batch.yml", "release-plugin.yml"])
         docs = {}
         for wf in files:
             doc = yaml.safe_load(wf.read_text(encoding="utf-8"))
@@ -28,22 +27,27 @@ class WorkflowsTest(unittest.TestCase):
             self.assertTrue(doc.get("jobs"), f"{wf.name} missing jobs")
             docs[wf.name] = doc
 
+        # Releases must trigger only on tag pushes (or manual workflow_dispatch), never on branch pushes.
+        for release_wf in ("release-batch.yml", "release-plugin.yml"):
+            trigger = docs[release_wf].get(True) or docs[release_wf].get("on") or {}
+            push_cfg = trigger.get("push", {})
+            self.assertNotIn("branches", push_cfg, f"{release_wf} must not trigger on branch push")
+            self.assertTrue(push_cfg.get("tags"), f"{release_wf} must declare tag push trigger")
+
         ci = docs["ci.yml"]
         rust_steps = ci["jobs"]["rust-workspace"]["steps"]
         toolchain_step = next(s for s in rust_steps if str(s.get("uses", "")).startswith("dtolnay/rust-toolchain"))
         self.assertNotIn("wasm32-wasip2", toolchain_step["with"].get("components", ""))
         self.assertIn("wasm32-wasip2", toolchain_step["with"].get("targets", ""))
 
-        rel = (WORKFLOWS / "release-plugin.yml").read_text(encoding="utf-8")
-        self.assertIn("make_latest: 'false'", rel)
-        self.assertIn("merge_release_checksums.py", rel)
-        self.assertIn('if [ -n "${{ inputs.plugin }}" ]', rel)
-        self.assertNotIn('if [ "${{ github.event_name }}" = "push" ]; then\n            python3 scripts/resolve_release_matrix.py', rel)
+        rel_raw = (WORKFLOWS / "release-plugin.yml").read_text(encoding="utf-8")
+        self.assertIn("make_latest: 'false'", rel_raw)
+        self.assertIn("merge_release_checksums.py", rel_raw)
+        self.assertIn("Swatinem/rust-cache@v2", rel_raw)
+        self.assertIn('if [ -n "${{ inputs.plugin }}" ]', rel_raw)
+        self.assertNotIn('if [ "${{ github.event_name }}" = "push" ]; then\n            python3 scripts/resolve_release_matrix.py', rel_raw)
 
-        auto_rel = docs["auto-release-plugins.yml"]
-        self.assertTrue(auto_rel["jobs"]["release"]["with"].get("skip_catalog_refresh"))
-
-    def test_release_batch_groups_builds_and_single_catalog_writer(self) -> None:
+    def test_release_batch_groups_builds_caches_and_single_catalog_writer(self) -> None:
         try:
             import yaml  # type: ignore[import-not-found]
         except ImportError:
@@ -56,16 +60,20 @@ class WorkflowsTest(unittest.TestCase):
         tags = trigger["push"]["tags"]
         # 批量入口只接受单个大版本 tag;单次 push >3 个 tag 时 Actions 静默不跑(LESSONS.md)
         self.assertTrue(any(str(t).startswith("v[0-9]") for t in tags))
-        self.assertIn("make_latest: 'false'", raw)
-        self.assertIn("merge_release_checksums.py", raw)
+        self.assertIn("Swatinem/rust-cache@v2", raw)
         self.assertIn("scripts/plan_batch_release.py", raw)
-        # publish 矩阵键是 dir/manifest_name/version/tag(来自 plan_batch_release.py),
-        # 不得引用不存在的 matrix.plugin(实测导致 --plugin 为空、发布校验全挂)
-        self.assertIn("${{ matrix.dir }}", raw)
+        self.assertIn("scripts/publish_batch_releases.py", raw)
         self.assertNotIn("${{ matrix.plugin }}", raw)
-        # artifact 名必须用全局唯一 leg id:同 target 跨 runner 的两条 leg1 会撞名,
-        # download pattern 合并时同名 artifact 只取其一,静默丢产物(实测)
+        # artifact 名必须用全局唯一 leg id
         self.assertIn("name: batch-${{ matrix.id }}", raw)
+
+        # publish 收口为单个作业,只下载一次 batch-* 制品并由 publish_batch_releases.py 校验发布
+        publish_job = doc["jobs"]["publish"]
+        self.assertNotIn("strategy", publish_job)
+        pub_raw = (ROOT / "scripts" / "publish_batch_releases.py").read_text(encoding="utf-8")
+        self.assertIn("--latest=false", pub_raw)
+        self.assertIn("merge_release_checksums", pub_raw)
+        self.assertIn('if tag == "catalog":', pub_raw)
 
         # catalog 刷新必须单作业收口:其余作业不得直接写浮动 Release
         self.assertIn("refresh-catalog", doc["jobs"])

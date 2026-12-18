@@ -12,7 +12,7 @@
 
 **批量发版入口必须是单个仓库级大版本 tag（`v*.*.*`），不得手动逐插件打 tag；批量构建必须按「目标三元组 + runner」分组合机并限制单腿长度。**
 - 2026-12-18：用户纠错——逐插件手动推 7 个 tag 的发版方式被否决；改为 `release-batch.yml` 由 CI 派生 `<dir>-v<version>` tag 与 Release（下游经浮动 catalog 索引取最新版不受影响），构建按 `(target, runner)` 分组（computer-use 的 ubuntu-24.04 特例自动隔离出 ubuntu-22.04 老 glibc 组）、每腿 ≤ 4 个插件串行（55 job → 14 job，避开公共仓库 20 并发 / macOS 5 并发额度；托管 runner 排队不取消、执行中不抢占，唯一硬限是单 job 6 小时）。
-- 防呆：`tests/test_plan_batch_release.py` 固化分组/切片/特例隔离语义；`tests/test_workflows.py` 断言批量 workflow 的 catalog 刷新单作业收口。
+- 防呆：`tests/test_plan_batch_release.py` 固化按 `runner` 分组/切片/特例隔离语义；`tests/test_workflows.py` 断言批量 workflow 仅 Tag 触发与 catalog 刷新单作业收口。
 - Seen 1× (2026-12-18)。
 
 **被 `workflow_call` 调用的可复用 workflow，发布/解析分支判定必须以 `inputs.*` 是否为空为准，不得用 `github.event_name` / `github.ref_name`。**
@@ -34,7 +34,7 @@
 
 **矩阵并发发版时，刷新同一外部资源（浮动 `catalog` Release）的步骤必须收口为单个作业串行执行。**
 - a83bfdd：每个插件发布作业各自刷新 catalog Release 会并发写同一个 GitHub Release 产生竞态；修复为 `skip_catalog_refresh: true` 透传给 `release-plugin.yml`，由 `refresh-catalog` 作业在全部发布结束后统一刷新一次。
-- 防呆：`tests/test_workflows.py` 断言 `auto-release-plugins.yml` 的 release job 带 `skip_catalog_refresh`；新增矩阵作业里“每实例各写一份共享资源”的步骤时先评估收口。
+- 防呆：`tests/test_workflows.py` 断言发布 workflow 不监听分支 `push`（已下线 `auto-release-plugins.yml`，收敛为仅 Tag 触发 + `release-batch.yml` 单点 `refresh-catalog`）；新增矩阵作业里“每实例各写一份共享资源”的步骤时先评估收口。
 - Seen 1× (2026-12-18)。
 
 ## 已晋升

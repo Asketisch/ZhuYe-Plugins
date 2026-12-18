@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Plan grouped batch-release legs for the repo-wide version tag workflow.
+"""Plan runner-grouped batch-release legs for tag-triggered releases.
 
 批量发版计划器（供 release-batch.yml 的 resolve 作业调用）：
 
 1. 读取 plugins/catalog.toml，筛出 kind ∈ RELEASABLE_KINDS 的可发布插件；
-2. 过滤掉 `<dir>-v<version>` tag 已在 origin 的已发版插件（与
-   auto-release-plugins.yml 的 detect 语义一致）；
-3. 按 `(target, runner)` 分组——同架构同系统合机串行打包，规避免费额度
-   并发瓶颈（公共仓库 20 并发 job / macOS 5 并发）；computer-use 在
-   x86_64-linux 的 ubuntu-24.04 特例经 TARGET_RUNNER_MAP 的 os_computer_use
-   自动隔离为独立腿，其余插件保持 ubuntu-22.04 老 glibc 产物兼容性；
-4. 每组按 MAX_PLUGINS_PER_LEG 切片，避免串行过长触碰托管 runner 单 job
-   6 小时上限。
-
-分组切片逻辑无副作用、可单测（tests/test_plan_batch_release.py）。
+2. 过滤掉 `<dir>-v<version>` tag 已在 origin 的已发版插件；
+3. 按 `runner` 分组（不再按 `(target, runner)` 拆分），使同一 `macos-15` runner
+   可在一个 leg 内合并构建 `aarch64-apple-darwin` 与 `x86_64-apple-darwin`
+   （增量发版 1~2 个插件时 macOS job 数直接减半并共享 host 依赖编译）；
+   `computer-use` 在 `x86_64-linux` 仍因 `TARGET_RUNNER_MAP` 的 `os_computer_use`
+   保持 `ubuntu-24.04` 隔离，其余 Linux 插件继续使用 `ubuntu-22.04`；
+4. 组内按 `(target 顺序, catalog 插件顺序)` 排序后按 `MAX_TASKS_PER_LEG` 切片：
+   - 小批量（1~2 插件）同机合并多架构；
+   - 全量发布时同 target 尽可能聚集在同一 leg，最大化复用 `target/<triple>` 编译缓存
+     并远离托管 runner 单 job 6 小时上限。
 """
 
 from __future__ import annotations
@@ -30,7 +30,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from resolve_release_matrix import RELEASABLE_KINDS, TARGET_RUNNER_MAP  # noqa: E402
 
-MAX_PLUGINS_PER_LEG = 4
+MAX_TASKS_PER_LEG = 4
+# Backward-compatible alias for external callers/tests.
+MAX_PLUGINS_PER_LEG = MAX_TASKS_PER_LEG
+
+_TARGET_ORDER = {triple: idx for idx, triple in enumerate(TARGET_RUNNER_MAP)}
 
 
 def tag_exists_on_origin(tag: str, *, cwd: Path = ROOT) -> bool:
@@ -81,14 +85,18 @@ def _resolve_extra_args(entry_dir: str, triple: str) -> str:
     return spec["md_args"] if entry_dir == "memory-distill" else ""
 
 
+def _toolchain_target(triple: str) -> str:
+    return "wasm32-wasip2" if triple == "any" else triple
+
+
 def plan_batch_release(
     *,
     plugins: list[str] | None = None,
     root_dir: Path = ROOT,
     check_origin: bool = True,
-    max_per_leg: int = MAX_PLUGINS_PER_LEG,
+    max_per_leg: int = MAX_TASKS_PER_LEG,
 ) -> dict:
-    """Plan publish matrix + grouped build legs for pending releasable plugins."""
+    """Plan publish list + runner-grouped build legs for pending releasable plugins."""
     entries = catalog_releasable_plugins(root_dir)
     by_dir = {e["dir"]: e for e in entries}
 
@@ -106,30 +114,47 @@ def plan_batch_release(
         for e in pending
     ]
 
-    groups: dict[tuple[str, str], list[dict]] = {}
-    for entry in pending:
+    groups: dict[str, list[tuple[int, int, dict]]] = {}
+    for plugin_idx, entry in enumerate(pending):
         for triple in entry["targets"]:
             runner = _resolve_runner(entry["dir"], triple)
-            groups.setdefault((triple, runner), []).append(
-                {
-                    "dir": entry["dir"],
-                    "extra_args": _resolve_extra_args(entry["dir"], triple),
-                }
+            target_idx = _TARGET_ORDER.get(triple, len(_TARGET_ORDER))
+            groups.setdefault(runner, []).append(
+                (
+                    target_idx,
+                    plugin_idx,
+                    {
+                        "dir": entry["dir"],
+                        "target": triple,
+                        "extra_args": _resolve_extra_args(entry["dir"], triple),
+                    },
+                )
             )
 
     legs: list[dict] = []
-    for target, runner in sorted(groups):
-        members = groups[(target, runner)]
-        for leg, start in enumerate(range(0, len(members), max_per_leg), start=1):
+    for runner in sorted(groups):
+        # Keep same-target tasks contiguous when slicing so larger batches maximize
+        # per-target `target/<triple>` cache reuse while small batches coalesce arches.
+        ordered_tasks = [task for _, _, task in sorted(groups[runner], key=lambda item: (item[0], item[1]))]
+        for leg, start in enumerate(range(0, len(ordered_tasks), max_per_leg), start=1):
+            chunk = ordered_tasks[start : start + max_per_leg]
+            leg_targets = list(dict.fromkeys(task["target"] for task in chunk))
+            leg_plugins = {task["dir"] for task in chunk}
+            is_linux_runner = runner.startswith("ubuntu-")
             legs.append(
                 {
-                    # 全局唯一 id:(target, leg) 在跨 runner 时会撞名(如 computer-use 的
-                    # ubuntu-24.04 腿与 ubuntu-22.04 同目标 leg1),artifact 名必须用它
-                    "id": f"{target}-{runner}-leg{leg}",
-                    "target": target,
+                    # 全局唯一 id: 按 runner 分组切片, 避免跨 runner 同 target leg 撞名
+                    "id": f"{runner}-leg{leg}",
                     "runner": runner,
                     "leg": leg,
-                    "plugins": members[start : start + max_per_leg],
+                    "targets": leg_targets,
+                    "targets_key": "+".join(leg_targets),
+                    "toolchain_targets": ",".join(
+                        dict.fromkeys(_toolchain_target(triple) for triple in leg_targets)
+                    ),
+                    "needs_linux_gui_deps": is_linux_runner and "computer-use" in leg_plugins,
+                    "needs_linux_cpp_deps": is_linux_runner and "memory-distill" in leg_plugins,
+                    "tasks": chunk,
                 }
             )
 
@@ -149,11 +174,12 @@ def main(argv: list[str] | None = None) -> int:
     plan = plan_batch_release(
         plugins=args.plugins.split(",") if args.plugins else None,
         root_dir=args.root,
+        check_origin=args.plugins is None,
     )
     has_changes = "true" if plan["plugins"] else "false"
     print(
         f"{len(plan['plugins'])} pending plugin(s), {len(plan['legs'])} build leg(s), "
-        f"max plugins/leg {MAX_PLUGINS_PER_LEG}",
+        f"max tasks/leg {MAX_TASKS_PER_LEG}",
         file=sys.stderr,
     )
     if args.github_output:

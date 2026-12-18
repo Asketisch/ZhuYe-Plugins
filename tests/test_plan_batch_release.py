@@ -1,4 +1,4 @@
-"""Unit tests for the grouped batch-release planner (scripts/plan_batch_release.py)."""
+"""Unit tests for the runner-grouped batch-release planner (scripts/plan_batch_release.py)."""
 
 from __future__ import annotations
 
@@ -28,29 +28,45 @@ class PlanBatchReleaseTest(unittest.TestCase):
 
         seen: list[tuple[str, str]] = []
         for leg in plan["legs"]:
-            for member in leg["plugins"]:
-                seen.append((member["dir"], leg["target"]))
+            for task in leg["tasks"]:
+                seen.append((task["dir"], task["target"]))
         self.assertEqual(sorted(seen), sorted(expected))
         self.assertEqual(len(seen), len(set(seen)), "each (plugin, target) must appear exactly once")
 
-    def test_legs_respect_chunk_cap_and_runner_map(self) -> None:
+    def test_legs_respect_chunk_cap_runner_map_and_linux_deps_flags(self) -> None:
         plan = plan_batch_release.plan_batch_release(check_origin=False)
         for leg in plan["legs"]:
-            self.assertLessEqual(len(leg["plugins"]), plan_batch_release.MAX_PLUGINS_PER_LEG)
-            for member in leg["plugins"]:
-                expected_runner = plan_batch_release._resolve_runner(member["dir"], leg["target"])
+            self.assertLessEqual(len(leg["tasks"]), plan_batch_release.MAX_TASKS_PER_LEG)
+            self.assertTrue(leg["toolchain_targets"])
+            leg_plugins = set()
+            for task in leg["tasks"]:
+                expected_runner = plan_batch_release._resolve_runner(task["dir"], task["target"])
                 self.assertEqual(leg["runner"], expected_runner)
-                expected_extra = plan_batch_release._resolve_extra_args(member["dir"], leg["target"])
-                self.assertEqual(member["extra_args"], expected_extra)
+                expected_extra = plan_batch_release._resolve_extra_args(task["dir"], task["target"])
+                self.assertEqual(task["extra_args"], expected_extra)
+                self.assertIn(task["target"], leg["targets"])
+                leg_plugins.add(task["dir"])
+
+            is_linux = leg["runner"].startswith("ubuntu-")
+            self.assertEqual(leg["needs_linux_gui_deps"], is_linux and "computer-use" in leg_plugins)
+            self.assertEqual(leg["needs_linux_cpp_deps"], is_linux and "memory-distill" in leg_plugins)
 
     def test_leg_ids_are_globally_unique(self) -> None:
-        """(target, leg) 跨 runner 会撞名,artifact 名必须依赖全局唯一 id(实测丢产物)。"""
+        """Every build leg id must be globally unique across runners so artifacts never collide."""
         plan = plan_batch_release.plan_batch_release(check_origin=False)
         ids = [leg["id"] for leg in plan["legs"]]
         self.assertEqual(len(ids), len(set(ids)))
         for leg in plan["legs"]:
-            self.assertIn(leg["target"], leg["id"])
             self.assertIn(leg["runner"], leg["id"])
+
+    def test_macos_coalesces_both_arches_for_small_batches(self) -> None:
+        """1-2 plugins should coalesce arm64+x64 onto one macos-15 leg to halve macOS jobs."""
+        plan = plan_batch_release.plan_batch_release(plugins=["kms", "shell"], check_origin=False)
+        mac_legs = [leg for leg in plan["legs"] if leg["runner"] == "macos-15"]
+        self.assertEqual(len(mac_legs), 1)
+        self.assertEqual(mac_legs[0]["targets"], ["aarch64-apple-darwin", "x86_64-apple-darwin"])
+        self.assertEqual(mac_legs[0]["toolchain_targets"], "aarch64-apple-darwin,x86_64-apple-darwin")
+        self.assertEqual(len(mac_legs[0]["tasks"]), 4)
 
     def test_computer_use_isolated_from_ubuntu_2204_glibc_group(self) -> None:
         """computer-use 在 x86_64-linux 需 ubuntu-24.04,不得混入 ubuntu-22.04 老 glibc 组。"""
@@ -58,37 +74,39 @@ class PlanBatchReleaseTest(unittest.TestCase):
         legs = [
             leg
             for leg in plan["legs"]
-            if leg["target"] == "x86_64-unknown-linux-gnu"
+            if "x86_64-unknown-linux-gnu" in leg["targets"]
         ]
         runners = {leg["runner"] for leg in legs}
         self.assertIn("ubuntu-22.04", runners)
         self.assertIn("ubuntu-24.04", runners)
         for leg in legs:
-            dirs = [m["dir"] for m in leg["plugins"]]
+            dirs = [t["dir"] for t in leg["tasks"]]
             if leg["runner"] == "ubuntu-22.04":
                 self.assertNotIn("computer-use", dirs)
+                self.assertFalse(leg["needs_linux_gui_deps"])
             else:
                 self.assertEqual(dirs, ["computer-use"])
+                self.assertTrue(leg["needs_linux_gui_deps"])
 
-    def test_chunking_splits_groups_over_max_per_leg(self) -> None:
+    def test_chunking_keeps_same_target_contiguous_on_macos(self) -> None:
         plan = plan_batch_release.plan_batch_release(check_origin=False)
-        groups: dict[tuple[str, str], list[str]] = {}
-        for leg in plan["legs"]:
-            key = (leg["target"], leg["runner"])
-            groups.setdefault(key, [])
-            groups[key].extend(m["dir"] for m in leg["plugins"])
-        big = groups[("aarch64-apple-darwin", "macos-15")]
-        self.assertEqual(len(big), 8)
-        legs_for_target = [
-            leg for leg in plan["legs"] if (leg["target"], leg["runner"]) == ("aarch64-apple-darwin", "macos-15")
-        ]
-        self.assertEqual([leg["leg"] for leg in legs_for_target], [1, 2])
-        self.assertEqual([len(leg["plugins"]) for leg in legs_for_target], [4, 4])
+        mac_legs = [leg for leg in plan["legs"] if leg["runner"] == "macos-15"]
+        self.assertEqual([leg["leg"] for leg in mac_legs], [1, 2, 3, 4])
+        self.assertEqual([len(leg["tasks"]) for leg in mac_legs], [4, 4, 4, 4])
+        # Full batch keeps each leg single-target so target/<triple> dependencies compile once per leg.
+        for leg in mac_legs:
+            self.assertEqual(len(leg["targets"]), 1)
 
     def test_plugins_override_skips_origin_check(self) -> None:
         plan = plan_batch_release.plan_batch_release(plugins=["kms", "plugin-demo"], check_origin=False)
         self.assertEqual([p["dir"] for p in plan["plugins"]], ["kms", "plugin-demo"])
-        self.assertEqual(len(plan["legs"]), 7)  # kms 6 targets + plugin-demo any
+        # kms: 1 macos-15 (arm64+x64), 2 linux, 2 windows = 5 legs; plugin-demo: 1 ubuntu-latest leg
+        self.assertEqual(len(plan["legs"]), 6)
+        demo_leg = next(leg for leg in plan["legs"] if leg["runner"] == "ubuntu-latest")
+        self.assertEqual(demo_leg["toolchain_targets"], "wasm32-wasip2")
+        self.assertEqual(demo_leg["targets_key"], "any")
+        self.assertFalse(demo_leg["needs_linux_gui_deps"])
+        self.assertFalse(demo_leg["needs_linux_cpp_deps"])
         self.assertEqual(plan["plugins"][1]["tag"], "plugin-demo-v0.1.0")
 
     def test_origin_check_filters_published_tags(self) -> None:
@@ -124,7 +142,7 @@ class PlanBatchReleaseTest(unittest.TestCase):
             content = out.read_text(encoding="utf-8")
         self.assertIn("has_changes=true", content)
         self.assertIn('"dir":"kms"', content.replace(" ", ""))
-        self.assertIn("leg", content)
+        self.assertIn("toolchain_targets", content)
 
 
 if __name__ == "__main__":

@@ -87,10 +87,9 @@ zhuye plugin enable kms@inline
 
 ## 独立发版机制
 
-- **触发方式**：
-  1. **批量发版（推荐）**：推送单个仓库级大版本 tag（如 `v0.1.0`）触发 `release-batch.yml`——`plan_batch_release.py` 按「目标三元组 + runner」分组合机串行构建所有尚未发布的插件（每腿 ≤ 4 个插件，避开公共仓库并发额度与单 job 6 小时上限），CI 自动为每个插件创建 `<plugin>-v<version>` tag 与对应 Release；注意单次 push 不要携带超过 3 个 tag，否则 GitHub Actions 触发不可靠（实测大量丢失，见 `LESSONS.md`）；
-  2. 单插件发版：推送 `<plugin>-v<version>` tag（如 `kms-v0.1.1`、`remote-connect-v0.1.3`）或手动 `workflow_dispatch` `release-plugin.yml`；
-  3. 增量补发：推送到 `main` 时由 `auto-release-plugins.yml` 自动比对改动路径（`detect_changed_plugins.py`），仅针对发生变更且尚未发布的插件版本触发构建并创建对应 GitHub Release（`make_latest: 'false'`，绝不互相覆盖）。
+- **触发方式（仅 Tag / 手动发版，平时 `push main` 仅跑轻量 `ci.yml`）**：
+  1. **批量发版（推荐）**：推送单个仓库级大版本 tag（如 `v0.1.0`）或手动触发 `workflow_dispatch` 运行 `release-batch.yml`——`plan_batch_release.py` 自动跳过已在远端发版的插件，按 `runner` 分组合机串行构建未发布插件（`macos-15` 同机合并双架构、每腿 ≤ 4 任务，并复用 `rust-cache`，避开公共仓库并发额度与单 job 6 小时上限），单作业 `publish` 自动为各插件创建 `<plugin>-v<version>` tag 与独立 Release（`make_latest: 'false'`，绝不互相覆盖）；注意单次 push 不要携带超过 3 个 tag，否则 GitHub Actions 触发不可靠（实测大量丢失，见 `LESSONS.md`）；
+  2. **单插件发版**：推送单个 `<plugin>-v<version>` tag（如 `kms-v0.1.1`、`remote-connect-v0.1.3`）或手动 `workflow_dispatch` `release-plugin.yml`，仅构建并发布该插件的新版本。
 - **统一索引**：每次独立发布完成后同步更新浮动 `catalog` Release 内的 `plugins-index.json`（与仓内根目录 `plugins-index.json` 保持一致），CLI 与 Desktop 均自动发现每个插件的最新独立 tag 与 `SHA256SUMS.txt`。
 
 ## 参与贡献与联系

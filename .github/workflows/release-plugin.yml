@@ -68,9 +68,9 @@ jobs:
       - id: meta
         name: Resolve target plugin metadata & matrix
         run: |
-          # 修复原因/依据:auto-release-plugins.yml(on: push) 通过 workflow_call 调用本工作流时,
-          # github.event_name 继承为 "push" 且 ref_name 为 "main",原先只看 event_name 会误走
-          # `--tag main` 报错失败。优先按 inputs.plugin 解析,仅在无 input 时按 tag 解析。
+          # 修复原因/依据:当被上游通过 workflow_call 调用时,
+          # github.event_name 继承上游事件且 ref_name 可能不是插件 tag,原先只看 event_name 会误走
+          # `--tag <ref>` 报错失败。优先按 inputs.plugin 解析,仅在无 input 时按 tag 解析。
           if [ -n "${{ inputs.plugin }}" ]; then
             python3 scripts/resolve_release_matrix.py --plugin "${{ inputs.plugin }}" --github-output "$GITHUB_OUTPUT"
           else
@@ -111,6 +111,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target == 'any' && 'wasm32-wasip2' || matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.target != 'any'
+        with:
+          key: release-${{ matrix.os }}-${{ matrix.target }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

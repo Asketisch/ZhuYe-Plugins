@@ -5,7 +5,7 @@
 - `plugins/`：全部独立插件包目录（`plugin.toml`、`.mcp.json`、`commands/`、`skills/`、`hooks/`、`README*.md`）与单一事实源 `plugins/catalog.toml`（按 `hosts = ["cli", "desktop"]` / `["cli"]` / `["desktop"]` 区分宿主适用性）。
 - `crates/`：独立插件二进制与协议支持 crate（`kms`、`shell`、`git-tools`、`computer-use`、`browser`、`code-search`、`memory-distill`、`remote-ipc`、`remote-host`）。
 - `wit/`：`zhuye:plugin` WASM 组件 WIT 接口定义，供 `plugins/plugin-demo/wasm` 独立编译。
-- `scripts/`：统一插件构建与多架构打包脚本（`package_plugin.sh`、`build_plugin.sh`、`build_*_plugin.sh`）、目录同步器（`sync_catalog.py`）、变更探测器（`detect_changed_plugins.py`）与校验汇总（`merge_release_checksums.py`）。
+- `scripts/`：统一插件构建与多架构打包脚本（`package_plugin.sh`、`build_plugin.sh`、`build_*_plugin.sh`）、批量发布编排与单作业发布器（`plan_batch_release.py`、`publish_batch_releases.py`）、目录同步器（`sync_catalog.py`）、变更探测器（`detect_changed_plugins.py`）与校验汇总（`merge_release_checksums.py`）。
 - `plugins-index.json`：由 `scripts/sync_catalog.py` 自动生成的机器可读目录索引（已纳入 `.agents-map.json` 排除项，不参与治理发现），随浮动 `catalog` tag 对外发布。
 
 ## AGENTS.md 体系导航
@@ -28,7 +28,7 @@
 2. **宿主隔离与协同**：
    - `browser` 为 CLI 专用（`hosts = ["cli"]`），Desktop 使用内置 CEF OSR `browser-host`。
    - `remote-connect` 为 Desktop 专用（`hosts = ["desktop"]`），`crates/remote-ipc` 必须与 `Asketisch/ZhuYe-Desktop/crates/remote-ipc` 保持线格式协议同步。
-3. **单一发布产物规则**：每次插件发版只构建目标插件，必须同时产出各目标 `.tar.gz`、Windows `.zip`、`.sha256` sidecar 与合并且经文件内容复算的 `SHA256SUMS.txt`，且设置 `make_latest: 'false'`；目录级索引经浮动 `catalog` tag 对外提供。**批量发版入口**：推送单个仓库级大版本 tag（`v<MAJOR>.<MINOR>.<PATCH>`）触发 `release-batch.yml`，由 `scripts/plan_batch_release.py` 按「目标三元组 + runner」分组合机（每腿 ≤ 4 个插件，防单 job 6 小时上限），CI 自动创建各 `<dir>-v<version>` tag 与 Release；手动发版不得单次 push 多个 tag（GitHub Actions 对 >3 tag 的 push 触发不可靠，实测大量丢失，见 LESSONS.md）。
+3. **单一发布产物规则**：每次插件发版只构建目标插件，必须同时产出各目标 `.tar.gz`、Windows `.zip`、`.sha256` sidecar 与合并且经文件内容复算的 `SHA256SUMS.txt`，且设置 `make_latest: 'false'`；目录级索引经浮动 `catalog` tag 对外提供。**触发口径（仅 Tag / 手动发版）**：平时 `push main` / PR 仅跑轻量 `ci.yml`，不自动构建多平台发布产物。**批量发版入口**：推送单个仓库级大版本 tag（`v<MAJOR>.<MINOR>.<PATCH>`）或 `workflow_dispatch` 触发 `release-batch.yml`，由 `scripts/plan_batch_release.py` 按 `runner` 分组合机（`macos-15` 同机可合并 `aarch64`/`x86_64`，每腿 ≤ 4 任务，防单 job 6 小时上限并接入 `Swatinem/rust-cache@v2`），经单作业 `publish`（`scripts/publish_batch_releases.py`）自动创建各 `<dir>-v<version>` tag 与 Release 后由 `refresh-catalog` 单点刷新索引；单插件热修可推送单个 `<dir>-v<version>` tag 触发 `release-plugin.yml`，但手动发版不得单次 push 超过 3 个 tag（GitHub Actions 对 >3 tag 的 push 触发不可靠，实测大量丢失，见 LESSONS.md）。
 4. **本地提交前自检**：
    - `python3 scripts/sync_catalog.py --check`
    - `python3 -m unittest discover -s tests -v`
