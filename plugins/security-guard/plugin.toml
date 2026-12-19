@@ -1,0 +1,46 @@
+# Security Guard —— 密钥防泄露扫描、依赖 CVE 审计、SAST-Lite 与写入防护 Hook
+name = "security-guard"
+version = "0.1.0"
+description = "工作区/Diff 密钥扫描（掩码回显）、Lockfile 依赖与 OSV CVE 审计、多语言 SAST-Lite、JWT/Hash 工具及 PreToolUse 防护钩子"
+license = "Apache-2.0"
+keywords = ["security", "secrets", "cve", "osv", "sast", "jwt", "audit"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+hooks = "./hooks/hooks.json"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "security-guard-audit", slot = "extension_center", label = "安全密钥与 CVE 审计", description = "扫描密钥泄露、多语言 SAST 风险、Lockfile 依赖漏洞与写入防护钩子", command = "/sec-audit" },
+    { id = "security-guard-trace", slot = "telemetry_tab", label = "安全审计与密钥护栏", description = "一键执行密钥扫描与依赖 CVE 体检", command = "/sec-audit" }
+]
+
+[user_config.secret_guard_mode]
+type = "string"
+title = "写入密钥防护 Hook 模式（off / warn / block）"
+description = "warn（默认）：检测到疑似写入硬编码密钥时向模型注入提醒；block：直接拦截写入；off：关闭钩子"
+default = "warn"
+
+[user_config.enable_online_osv]
+type = "boolean"
+title = "联网查询 OSV.dev 公开漏洞库"
+description = "对 Cargo.lock / package-lock.json / requirements.txt / go.mod 批量查询已知 CVE（离线时自动降级跳过）"
+default = true
+
+[user_config.entropy_threshold]
+type = "number"
+title = "高熵密钥启发式阈值"
+description = "赋值类疑似密钥字符串的最小香农熵阈值（3.0..=6.0）"
+default = 4.2
+min = 3.0
+max = 6.0
+
+[user_config.ignore_paths_csv]
+type = "string"
+title = "扫描忽略目录（逗号分隔）"
+description = "跳过无需扫描的构建产物与依赖目录"
+default = "target,node_modules,.git,dist,build,.venv,__pycache__"

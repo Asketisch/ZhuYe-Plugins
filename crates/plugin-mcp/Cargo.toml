@@ -1,0 +1,25 @@
+[package]
+name = "plugin-mcp"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe-Plugins 内部共享 MCP stdio 服务器框架、配置加载、路径安全守卫与响应截断助手"
+
+[lib]
+name = "zhuye_plugin_mcp"
+
+[dependencies]
+dirs = { workspace = true }
+fs = { workspace = true }
+protocol = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

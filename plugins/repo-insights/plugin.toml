@@ -1,0 +1,47 @@
+# Repo Insights —— 零配置代码库测绘、符号大纲、Git 热点与安全 Codemod 插件
+name = "repo-insights"
+version = "0.1.0"
+description = "代码库语言占比统计、秒级结构化符号大纲、Git 修改热点与 diff 风险评级、技术债扫描及安全多文件 Codemod"
+license = "Apache-2.0"
+keywords = ["repo", "ast", "outline", "hotspots", "tech-debt", "codemod"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "repo-insights-panel", slot = "extension_center", label = "代码架构与热点雷达", description = "全局盘点语言占比、符号大纲、Git 高频修改热点、超限文件与变更风险", command = "/repo-map" },
+    { id = "repo-insights-review", slot = "composer_menu", label = "评估 Diff 风险", description = "分析当前工作区或分支 diff 的高风险域与测试同步率", command = "/diff-review" }
+]
+
+[user_config.max_file_lines_budget]
+type = "number"
+title = "单文件行数预算上限"
+description = "技术债扫描标红超过此行数的源代码文件（50..=10000）"
+default = 500
+min = 50
+max = 10000
+
+[user_config.exclude_globs]
+type = "string"
+title = "默认排除目录/路径 Glob"
+description = "逗号分隔的忽略模式（如 target/**,node_modules/**,.git/**）"
+default = "target/**,node_modules/**,.git/**,dist/**,build/**,.venv/**"
+
+[user_config.default_git_days]
+type = "number"
+title = "Git 热点默认回溯天数"
+description = "未显式传入 days 时统计最近多少天的 git log（1..=3650）"
+default = 30
+min = 1
+max = 3650
+
+[user_config.allow_codemod_apply]
+type = "boolean"
+title = "允许 repo_codemod 落盘修改文件"
+description = "默认 false（仅 dry_run 预览 diff）；开启后允许在 dry_run = false 时写回文件并保留 .bak 备份"
+default = false

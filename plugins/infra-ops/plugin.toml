@@ -1,0 +1,47 @@
+# Infra Ops —— 系统健康、端口进程映射、流式日志(.gz)聚类分析与 Docker/K8s 诊断插件
+name = "infra-ops"
+version = "0.1.0"
+description = "运维诊断工作台：系统健康探测、端口占用映射、流式日志(.log/.gz)错误指纹聚类与 Docker/K8s 安全排查"
+license = "Apache-2.0"
+keywords = ["docker", "kubernetes", "logs", "ports", "system", "sre", "infra"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "infra-ops-panel", slot = "extension_center", label = "系统/端口/容器诊断台", description = "检查本机端口进程占用、Docker/K8s 状态与流式日志报错聚类", command = "/infra" },
+    { id = "infra-ops-logs", slot = "telemetry_tab", label = "流式日志错误聚类", description = "对本地超大 .log / .gz 日志自动去重并提取高频异常模板", command = "/logs" }
+]
+
+[user_config.allow_container_mutations]
+type = "boolean"
+title = "允许执行 Docker 容器启停操作"
+description = "默认 false（仅只读）；开启后允许 infra_docker_action 执行 start/stop/restart/compose"
+default = false
+
+[user_config.allowed_k8s_contexts]
+type = "string"
+title = "允许访问的 K8s Context 白名单（逗号分隔）"
+description = "留空表示允许当前上下文只读探测；填写后仅放行列表中的上下文（防误查生产集群）"
+default = ""
+
+[user_config.default_log_tail]
+type = "number"
+title = "容器/Pod 日志默认 tail 行数"
+description = "读取容器或 Pod 日志时的默认末尾行数（10..=5000）"
+default = 200
+min = 10
+max = 5000
+
+[user_config.max_log_scan_mb]
+type = "number"
+title = "流式日志分析最大文件大小（MiB）"
+description = "infra_log_analyze 允许读取的最大单个日志体积（1..=2048 MiB）"
+default = 128
+min = 1
+max = 2048

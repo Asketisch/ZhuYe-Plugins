@@ -1,0 +1,53 @@
+# API Client —— HTTP/REST/GraphQL 调试、OpenAPI 探索与本地 Webhook 捕获插件
+name = "api-client"
+version = "0.1.0"
+description = "HTTP/REST/GraphQL 请求调试、OpenAPI 3.x/Swagger 探索、环境变量集、跨环境响应对比与本地 Webhook 捕获器"
+license = "Apache-2.0"
+keywords = ["http", "rest", "graphql", "openapi", "webhook", "api"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "api-client-panel", slot = "extension_center", label = "API 调试与 Webhook 捕获台", description = "调试 REST/GraphQL 接口、解析 OpenAPI 规格、对比响应差异并捕获本地 Webhook", command = "/api" },
+    { id = "api-client-quick", slot = "composer_menu", label = "调用 API / GraphQL", description = "快速发起结构化 HTTP/REST/GraphQL 请求", command = "/api" }
+]
+
+[user_config.allow_private_networks]
+type = "boolean"
+title = "允许访问回环与私网地址"
+description = "默认 false（拦截 localhost / 内网 IP 防 SSRF）；调试本机开发服务时请开启"
+default = false
+
+[user_config.timeout_secs]
+type = "number"
+title = "请求超时时间（秒）"
+description = "单次 HTTP 请求超时上限（1..=300 秒）"
+default = 30
+min = 1
+max = 300
+
+[user_config.max_body_kb]
+type = "number"
+title = "响应体最大读取（KiB）"
+description = "防止超大响应体撑爆模型上下文（8..=4096 KiB）"
+default = 256
+min = 8
+max = 4096
+
+[user_config.redact_auth_headers]
+type = "boolean"
+title = "响应与环境输出自动脱敏"
+description = "自动遮蔽 Authorization / Cookie / Token 等敏感头与正文凭据"
+default = true
+
+[user_config.default_user_agent]
+type = "string"
+title = "默认 User-Agent"
+description = "HTTP 请求默认携带的 User-Agent 头"
+default = "ZhuYe-ApiClient/0.1"

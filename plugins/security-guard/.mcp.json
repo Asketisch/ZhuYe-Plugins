@@ -1,0 +1,6 @@
+{
+  "security-guard": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-security-guard-server",
+    "timeout_secs": 45
+  }
+}

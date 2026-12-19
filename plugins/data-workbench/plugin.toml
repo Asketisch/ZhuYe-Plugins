@@ -1,0 +1,53 @@
+# Data Workbench —— 本地 SQLite 数据库工作台与 CSV/TSV/JSONL SQL 分析插件
+name = "data-workbench"
+version = "0.1.0"
+description = "本地 SQLite 数据库工作台与结构化数据分析（架构探查、只读/事务 SQL、多表文件内存 SQL JOIN、统计画像、格式互转）"
+license = "Apache-2.0"
+keywords = ["sqlite", "sql", "csv", "jsonl", "data", "analytics"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "data-workbench-panel", slot = "extension_center", label = "SQLite & 数据分析工作台", description = "检查 SQLite 架构、对 CSV/TSV/JSONL 直接跑 SQL、生成列统计画像与格式互转", command = "/data-workbench" },
+    { id = "data-workbench-sql", slot = "composer_menu", label = "SQL 查询文件/库", description = "使用 SQL 分析本地 SQLite 或 CSV/JSONL 数据文件", command = "/sql" }
+]
+
+[user_config.default_row_limit]
+type = "number"
+title = "单次查询默认返回行数"
+description = "未显式传 limit 时默认最多返回多少行（1..=5000）"
+default = 100
+min = 1
+max = 5000
+
+[user_config.allow_writes]
+type = "boolean"
+title = "允许执行 SQLite 写操作与 DDL"
+description = "默认 false（严格只读）；开启后允许通过 data_sqlite_exec 执行 INSERT/UPDATE/DELETE/CREATE/ALTER"
+default = false
+
+[user_config.max_file_mb]
+type = "number"
+title = "单文件大小上限（MiB）"
+description = "读取 CSV/TSV/JSONL/JSON 文件允许的最大大小（1..=1024 MiB）"
+default = 64
+min = 1
+max = 1024
+
+[user_config.default_format]
+type = "string"
+title = "默认查询输出格式（markdown / json / csv）"
+description = "查询结果默认展示格式"
+default = "markdown"
+
+[user_config.workspace_only]
+type = "boolean"
+title = "限制访问当前工作区目录"
+description = "开启后拒绝读写工作区目录之外的数据文件或数据库"
+default = false

@@ -1,0 +1,53 @@
+# Forge Ops —— GitHub/GitLab PR 审查、Issue 检索、CI Actions 状态与 Release Notes 插件
+name = "forge-ops"
+version = "0.1.0"
+description = "自动识别 GitHub/GitLab 仓库，检索 PR/MR 与文件变更、浏览 Issues、诊断 CI Actions/Pipelines 失败并离线生成 Conventional Commits Release Notes"
+license = "Apache-2.0"
+keywords = ["github", "gitlab", "pr", "ci", "actions", "release-notes"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "forge-ops-panel", slot = "extension_center", label = "GitHub / GitLab PR 与 CI 台", description = "检查 PR 变更与状态、追踪 Issue 与失败 CI 流水线、离线生成版本 Release Notes", command = "/pr" },
+    { id = "forge-ops-release", slot = "composer_menu", label = "生成 Release Notes", description = "根据本地 git commit 历史按 Conventional Commits 分类生成发版说明", command = "/release-notes" }
+]
+
+[user_config.github_token]
+type = "string"
+title = "GitHub Personal Access Token"
+description = "访问私有仓库或提高 API 配额；留空时自动读取环境中的 GITHUB_TOKEN / GH_TOKEN"
+default = ""
+sensitive = true
+
+[user_config.gitlab_token]
+type = "string"
+title = "GitLab Private Token"
+description = "访问私有 GitLab 仓库；留空时自动读取环境中的 GITLAB_TOKEN"
+default = ""
+sensitive = true
+
+[user_config.github_api_base]
+type = "string"
+title = "GitHub API Base URL"
+description = "GitHub Enterprise 可改为企业 API 地址"
+default = "https://api.github.com"
+
+[user_config.gitlab_api_base]
+type = "string"
+title = "GitLab API v4 Base URL"
+description = "自建 GitLab 可改为私有实例 `/api/v4` 地址"
+default = "https://gitlab.com/api/v4"
+
+[user_config.timeout_ms]
+type = "number"
+title = "API 请求超时（毫秒）"
+description = "HTTP API 请求超时上限（1000..=120000 ms）"
+default = 20000
+min = 1000
+max = 120000

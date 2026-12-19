@@ -174,6 +174,256 @@ short_en = "Persistent code index search (coidx-compatible HTTP/MCP, remote + lo
 summary_zh = "持久化代码索引检索增强（兼容 coidx）：支持 Remote HTTP 与 Local stdio 双模式、布尔/正则/Tree-sitter 符号与多仓库多分支检索（支持 CLI 与 Desktop）"
 summary_en = "Persistent code index search enhancement (coidx-compatible): Remote HTTP + Local stdio dual-mode trigram/Tree-sitter search (CLI & Desktop)"
 
+[[plugins]]
+dir = "data-workbench"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/data-workbench"
+cargo_pkg = "data-workbench"
+binaries = ["zhuye-data-workbench-server"]
+release_tag = "data-workbench-v0.1.0"
+standalone_tag_prefix = "data-workbench-v"
+build_script = "scripts/build_data_workbench_plugin.sh"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "本地 SQLite 工作台与 CSV/TSV/JSONL 内存 SQL 分析、画像及格式转换"
+short_en = "Local SQLite workbench, in-memory SQL over CSV/TSV/JSONL, profiling & conversion"
+summary_zh = "本地 SQLite 架构探查、只读/事务 SQL、CSV/TSV/JSONL 多文件内存 SQL JOIN、列统计画像与格式互转（基于内置 rusqlite，支持 CLI 与 Desktop）"
+summary_en = "Zero-dep SQLite schema inspection, read/write SQL, multi-file in-memory SQL JOIN over CSV/TSV/JSONL, column profiling & format conversion (CLI & Desktop)"
+
+[[plugins]]
+dir = "api-client"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/api-client"
+cargo_pkg = "api-client"
+binaries = ["zhuye-api-client-server"]
+release_tag = "api-client-v0.1.0"
+standalone_tag_prefix = "api-client-v"
+build_script = "scripts/build_api_client_plugin.sh"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "REST/GraphQL 调试、OpenAPI 探索、环境变量集与本地 Webhook 捕获器"
+short_en = "HTTP/REST/GraphQL debugger, OpenAPI explorer, env sets & local webhook receiver"
+summary_zh = "HTTP/REST/GraphQL 请求调试（SSRF 防护+自动脱敏）、OpenAPI 3.x/Swagger 搜索、跨环境响应结构化对比与临时本地 Webhook 捕获（支持 CLI 与 Desktop）"
+summary_en = "SSRF-guarded & redacted HTTP/REST/GraphQL client, OpenAPI explorer, env manager, structural diff & ephemeral local webhook receiver (CLI & Desktop)"
+
+[[plugins]]
+dir = "doc-studio"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/doc-studio"
+cargo_pkg = "doc-studio"
+binaries = ["zhuye-doc-studio-server"]
+release_tag = "doc-studio-v0.1.0"
+standalone_tag_prefix = "doc-studio-v"
+build_script = "scripts/build_doc_studio_plugin.sh"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "纯 Rust 生成/读取 XLSX 表格、DOCX 报告、PPTX 演示稿与图像批处理拼图"
+short_en = "Pure-Rust XLSX/DOCX/PPTX inspection & generation plus image transforms/contact sheets"
+summary_zh = "零 LibreOffice/Python 依赖读写 Excel XLSX、Markdown 转排版 DOCX、PPTX 幻灯片读取/构建及图片缩放裁切水印与多图拼接网格（支持 CLI 与 Desktop）"
+summary_en = "Zero-runtime XLSX/DOCX/PPTX authoring & inspection plus batch image resize, crop, format conversion, and contact sheets (CLI & Desktop)"
+
+[[plugins]]
+dir = "diagram-studio"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/diagram-studio"
+cargo_pkg = "diagram-studio"
+binaries = ["zhuye-diagram-studio-server"]
+release_tag = "diagram-studio-v0.1.0"
+standalone_tag_prefix = "diagram-studio-v"
+build_script = "scripts/build_diagram_studio_plugin.sh"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "SVG 柱/折线/饼图、系统架构分层拓扑图与 Mermaid 语法校验/自修复"
+short_en = "Pure-Rust SVG charts, layered architecture diagrams & Mermaid syntax linter/repair"
+summary_zh = "零 Node/Chromium 依赖生成可嵌入 Markdown/文档的 SVG 柱状图/折线图/饼图/系统架构拓扑图与表格热力图，并提供 Mermaid KaTeX/括号/子图静态检查与修复（支持 CLI 与 Desktop）"
+summary_en = "Zero-browser SVG bar/line/pie charts, layered architecture topology diagrams, tables & Mermaid syntax checker/auto-repair (CLI & Desktop)"
+
+[[plugins]]
+dir = "security-guard"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/security-guard"
+cargo_pkg = "security-guard"
+binaries = ["zhuye-security-guard-server", "zhuye-sec-hook"]
+release_tag = "security-guard-v0.1.0"
+standalone_tag_prefix = "security-guard-v"
+build_script = "scripts/build_security_guard_plugin.sh"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "密钥泄漏扫描、OSV 依赖 CVE 审计、SAST 缺陷检查、JWT 验签与写前防护 Hook"
+short_en = "Secret scanner, OSV dependency CVE audit, SAST checks, JWT inspector & pre-write hook"
+summary_zh = "扫描凭据密钥与硬编码风险，解析 Cargo/npm/pip 锁文件联查 OSV CVE 漏洞，轻量 SAST 与 JWT HS256 验签，并附带阻止高危写入的 PreToolUse Hook（支持 CLI 与 Desktop）"
+summary_en = "Regex+entropy secret scanning, OSV CVE audits for Cargo/npm/pip lockfiles, lightweight SAST, JWT verification & PreToolUse protection hook (CLI & Desktop)"
+
+[[plugins]]
+dir = "infra-ops"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/infra-ops"
+cargo_pkg = "infra-ops"
+binaries = ["zhuye-infra-ops-server"]
+release_tag = "infra-ops-v0.1.0"
+standalone_tag_prefix = "infra-ops-v"
+build_script = "scripts/build_infra_ops_plugin.sh"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "日志模板聚类诊断（含 .gz）、TCP/DNS/TLS 连通性探测、Docker 管控与 Compose 校验"
+short_en = "Log error clustering (.gz supported), TCP/DNS/TLS probes, Docker ops & Compose lint"
+summary_zh = "大体积及 `.gz` 日志毫秒级时间/严重度分布与模板聚类提取，TCP/TLS 证书过期/DNS 诊断，以及默认只读的 Docker/Compose 状态与安全审计（支持 CLI 与 Desktop）"
+summary_en = "Fast log clustering across plain & gzipped logs, TCP/DNS/TLS certificate expiry probing, Docker diagnostics & Compose security linting (CLI & Desktop)"
+
+[[plugins]]
+dir = "repo-insights"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/repo-insights"
+cargo_pkg = "repo-insights"
+binaries = ["zhuye-repo-insights-server"]
+release_tag = "repo-insights-v0.1.0"
+standalone_tag_prefix = "repo-insights-v"
+build_script = "scripts/build_repo_insights_plugin.sh"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "代码库语言占比、多语言符号大纲、Git 修改热点、Diff 风险分级与安全 Codemod"
+short_en = "Repo metrics, multi-language symbol outlines, Git hotspots, diff risk & dry-run codemod"
+summary_zh = "零 LSP 依赖统计代码库语言与大文件预算、提取多语言函数/类符号大纲、结合 Git 频次识别热点模块、评估 PR Diff 风险并提供带 `.bak` 备份的正则批量 Codemod（支持 CLI 与 Desktop）"
+summary_en = "Zero-LSP codebase overview, multi-language symbol outlines, Git churn hotspots, diff risk scoring & backup-safe regex codemods (CLI & Desktop)"
+
+[[plugins]]
+dir = "session-insights"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/session-insights"
+cargo_pkg = "session-insights"
+binaries = ["zhuye-session-insights-server"]
+release_tag = "session-insights-v0.1.0"
+standalone_tag_prefix = "session-insights-v"
+build_script = "scripts/build_session_insights_plugin.sh"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "Agent 会话轨迹诊断、脱敏每日站会摘要、评测夹具导出与 AGENTS/SKILL 文档体检"
+short_en = "Session trace waste analysis, redacted standup digests, eval export & context docs linter"
+summary_zh = "扫描本机 ZhuYe 会话 JSONL 诊断连续重试死循环与大体积输出，汇总脱敏每日工作日报，导出可用于回归评测的脱敏 JSONL 夹具并检查 AGENTS.md/SKILL.md/plugin.toml 断链（支持 CLI 与 Desktop）"
+summary_en = "Diagnose Agent retry loops & oversized outputs in local ZhuYe traces, compile redacted standup digests, export sanitized eval JSONL & lint AGENTS/SKILL docs (CLI & Desktop)"
+
+[[plugins]]
+dir = "forge-ops"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/forge-ops"
+cargo_pkg = "forge-ops"
+binaries = ["zhuye-forge-ops-server"]
+release_tag = "forge-ops-v0.1.0"
+standalone_tag_prefix = "forge-ops-v"
+build_script = "scripts/build_forge_ops_plugin.sh"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "GitHub/GitLab PR/MR 审查、Issue 检索、CI 流水线状态与离线 Release Notes 生成"
+short_en = "GitHub/GitLab PR/MR inspection, issues, CI workflow diagnostics & offline release notes"
+summary_zh = "从本地 git remote 自动识别 GitHub/GitLab 仓库，检索 PR/MR 与改动文件统计、过滤 Issues、追踪 CI Actions/Pipelines 失败并离线生成 Conventional Commits Release Notes（支持 CLI 与 Desktop）"
+summary_en = "Auto-detect GitHub/GitLab repos, inspect PRs/MRs & changed files, filter issues, check CI Actions/Pipelines & generate offline Conventional Commits changelogs (CLI & Desktop)"
+
+[[plugins]]
+dir = "qa-bench"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/qa-bench"
+cargo_pkg = "qa-bench"
+binaries = ["zhuye-qa-bench-server"]
+release_tag = "qa-bench-v0.1.0"
+standalone_tag_prefix = "qa-bench-v"
+build_script = "scripts/build_qa_bench_plugin.sh"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "HTTP 并发基准压测分位（p50/p95/p99）及 JUnit / LCOV / Cargo Test 报告分析"
+short_en = "Concurrent HTTP latency benchmark plus JUnit XML, LCOV coverage & cargo test parser"
+summary_zh = "可控并发 HTTP 基准测试器（含 SSRF 拦截与 p50/p90/p95/p99/RPS），解析 JUnit XML、lcov.info 覆盖率与 cargo test 日志，并对基线/候选报告执行自动回归门禁判定（支持 CLI 与 Desktop）"
+summary_en = "SSRF-guarded concurrent HTTP benchmark (p50/p90/p95/p99 & RPS), JUnit XML / LCOV / cargo test parsers & baseline vs candidate regression comparison (CLI & Desktop)"
+
 # ── 2. 宿主专用独立分发插件（按 CLI / Desktop 严格区分） ─────────────────────
 
 [[plugins]]

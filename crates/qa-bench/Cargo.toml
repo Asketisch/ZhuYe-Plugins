@@ -1,0 +1,32 @@
+[package]
+name = "qa-bench"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: HTTP 并发压测分位分析、JUnit XML / LCOV / Cargo Test 报告解析与回归对比 MCP 插件"
+
+[lib]
+name = "zhuye_qa_bench"
+
+[[bin]]
+name = "zhuye-qa-bench-server"
+path = "src/bin/zhuye-qa-bench-server.rs"
+
+[dependencies]
+plugin-mcp = { workspace = true }
+quick-xml = { workspace = true }
+regex = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+wiremock = { workspace = true }
+
+[lints]
+workspace = true

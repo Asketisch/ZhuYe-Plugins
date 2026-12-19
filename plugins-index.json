@@ -233,6 +233,387 @@
       ]
     },
     {
+      "dir": "data-workbench",
+      "name": "data-workbench",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "本地 SQLite 工作台与 CSV/TSV/JSONL 内存 SQL 分析、画像及格式转换",
+      "short_en": "Local SQLite workbench, in-memory SQL over CSV/TSV/JSONL, profiling & conversion",
+      "summary_zh": "本地 SQLite 架构探查、只读/事务 SQL、CSV/TSV/JSONL 多文件内存 SQL JOIN、列统计画像与格式互转（基于内置 rusqlite，支持 CLI 与 Desktop）",
+      "summary_en": "Zero-dep SQLite schema inspection, read/write SQL, multi-file in-memory SQL JOIN over CSV/TSV/JSONL, column profiling & format conversion (CLI & Desktop)",
+      "release_tag": "data-workbench-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-data-workbench-server"
+      ],
+      "assets": [
+        "zhuye-plugin-data-workbench-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-data-workbench-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-data-workbench-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-data-workbench-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-data-workbench-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-data-workbench-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-data-workbench-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-data-workbench-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "api-client",
+      "name": "api-client",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "REST/GraphQL 调试、OpenAPI 探索、环境变量集与本地 Webhook 捕获器",
+      "short_en": "HTTP/REST/GraphQL debugger, OpenAPI explorer, env sets & local webhook receiver",
+      "summary_zh": "HTTP/REST/GraphQL 请求调试（SSRF 防护+自动脱敏）、OpenAPI 3.x/Swagger 搜索、跨环境响应结构化对比与临时本地 Webhook 捕获（支持 CLI 与 Desktop）",
+      "summary_en": "SSRF-guarded & redacted HTTP/REST/GraphQL client, OpenAPI explorer, env manager, structural diff & ephemeral local webhook receiver (CLI & Desktop)",
+      "release_tag": "api-client-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-api-client-server"
+      ],
+      "assets": [
+        "zhuye-plugin-api-client-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-api-client-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-api-client-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-api-client-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-api-client-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-api-client-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-api-client-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-api-client-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "doc-studio",
+      "name": "doc-studio",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "纯 Rust 生成/读取 XLSX 表格、DOCX 报告、PPTX 演示稿与图像批处理拼图",
+      "short_en": "Pure-Rust XLSX/DOCX/PPTX inspection & generation plus image transforms/contact sheets",
+      "summary_zh": "零 LibreOffice/Python 依赖读写 Excel XLSX、Markdown 转排版 DOCX、PPTX 幻灯片读取/构建及图片缩放裁切水印与多图拼接网格（支持 CLI 与 Desktop）",
+      "summary_en": "Zero-runtime XLSX/DOCX/PPTX authoring & inspection plus batch image resize, crop, format conversion, and contact sheets (CLI & Desktop)",
+      "release_tag": "doc-studio-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-doc-studio-server"
+      ],
+      "assets": [
+        "zhuye-plugin-doc-studio-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-doc-studio-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-doc-studio-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-doc-studio-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-doc-studio-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-doc-studio-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-doc-studio-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-doc-studio-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "diagram-studio",
+      "name": "diagram-studio",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "SVG 柱/折线/饼图、系统架构分层拓扑图与 Mermaid 语法校验/自修复",
+      "short_en": "Pure-Rust SVG charts, layered architecture diagrams & Mermaid syntax linter/repair",
+      "summary_zh": "零 Node/Chromium 依赖生成可嵌入 Markdown/文档的 SVG 柱状图/折线图/饼图/系统架构拓扑图与表格热力图，并提供 Mermaid KaTeX/括号/子图静态检查与修复（支持 CLI 与 Desktop）",
+      "summary_en": "Zero-browser SVG bar/line/pie charts, layered architecture topology diagrams, tables & Mermaid syntax checker/auto-repair (CLI & Desktop)",
+      "release_tag": "diagram-studio-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-diagram-studio-server"
+      ],
+      "assets": [
+        "zhuye-plugin-diagram-studio-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-diagram-studio-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-diagram-studio-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-diagram-studio-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-diagram-studio-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-diagram-studio-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-diagram-studio-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-diagram-studio-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "security-guard",
+      "name": "security-guard",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "密钥泄漏扫描、OSV 依赖 CVE 审计、SAST 缺陷检查、JWT 验签与写前防护 Hook",
+      "short_en": "Secret scanner, OSV dependency CVE audit, SAST checks, JWT inspector & pre-write hook",
+      "summary_zh": "扫描凭据密钥与硬编码风险，解析 Cargo/npm/pip 锁文件联查 OSV CVE 漏洞，轻量 SAST 与 JWT HS256 验签，并附带阻止高危写入的 PreToolUse Hook（支持 CLI 与 Desktop）",
+      "summary_en": "Regex+entropy secret scanning, OSV CVE audits for Cargo/npm/pip lockfiles, lightweight SAST, JWT verification & PreToolUse protection hook (CLI & Desktop)",
+      "release_tag": "security-guard-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-security-guard-server",
+        "zhuye-sec-hook"
+      ],
+      "assets": [
+        "zhuye-plugin-security-guard-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-security-guard-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-security-guard-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-security-guard-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-security-guard-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-security-guard-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-security-guard-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-security-guard-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "infra-ops",
+      "name": "infra-ops",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "日志模板聚类诊断（含 .gz）、TCP/DNS/TLS 连通性探测、Docker 管控与 Compose 校验",
+      "short_en": "Log error clustering (.gz supported), TCP/DNS/TLS probes, Docker ops & Compose lint",
+      "summary_zh": "大体积及 `.gz` 日志毫秒级时间/严重度分布与模板聚类提取，TCP/TLS 证书过期/DNS 诊断，以及默认只读的 Docker/Compose 状态与安全审计（支持 CLI 与 Desktop）",
+      "summary_en": "Fast log clustering across plain & gzipped logs, TCP/DNS/TLS certificate expiry probing, Docker diagnostics & Compose security linting (CLI & Desktop)",
+      "release_tag": "infra-ops-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-infra-ops-server"
+      ],
+      "assets": [
+        "zhuye-plugin-infra-ops-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-infra-ops-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-infra-ops-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-infra-ops-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-infra-ops-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-infra-ops-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-infra-ops-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-infra-ops-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "repo-insights",
+      "name": "repo-insights",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "代码库语言占比、多语言符号大纲、Git 修改热点、Diff 风险分级与安全 Codemod",
+      "short_en": "Repo metrics, multi-language symbol outlines, Git hotspots, diff risk & dry-run codemod",
+      "summary_zh": "零 LSP 依赖统计代码库语言与大文件预算、提取多语言函数/类符号大纲、结合 Git 频次识别热点模块、评估 PR Diff 风险并提供带 `.bak` 备份的正则批量 Codemod（支持 CLI 与 Desktop）",
+      "summary_en": "Zero-LSP codebase overview, multi-language symbol outlines, Git churn hotspots, diff risk scoring & backup-safe regex codemods (CLI & Desktop)",
+      "release_tag": "repo-insights-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-repo-insights-server"
+      ],
+      "assets": [
+        "zhuye-plugin-repo-insights-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-repo-insights-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-repo-insights-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-repo-insights-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-repo-insights-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-repo-insights-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-repo-insights-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-repo-insights-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "session-insights",
+      "name": "session-insights",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "Agent 会话轨迹诊断、脱敏每日站会摘要、评测夹具导出与 AGENTS/SKILL 文档体检",
+      "short_en": "Session trace waste analysis, redacted standup digests, eval export & context docs linter",
+      "summary_zh": "扫描本机 ZhuYe 会话 JSONL 诊断连续重试死循环与大体积输出，汇总脱敏每日工作日报，导出可用于回归评测的脱敏 JSONL 夹具并检查 AGENTS.md/SKILL.md/plugin.toml 断链（支持 CLI 与 Desktop）",
+      "summary_en": "Diagnose Agent retry loops & oversized outputs in local ZhuYe traces, compile redacted standup digests, export sanitized eval JSONL & lint AGENTS/SKILL docs (CLI & Desktop)",
+      "release_tag": "session-insights-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-session-insights-server"
+      ],
+      "assets": [
+        "zhuye-plugin-session-insights-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-session-insights-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-session-insights-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-session-insights-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-session-insights-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-session-insights-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-session-insights-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-session-insights-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "forge-ops",
+      "name": "forge-ops",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "GitHub/GitLab PR/MR 审查、Issue 检索、CI 流水线状态与离线 Release Notes 生成",
+      "short_en": "GitHub/GitLab PR/MR inspection, issues, CI workflow diagnostics & offline release notes",
+      "summary_zh": "从本地 git remote 自动识别 GitHub/GitLab 仓库，检索 PR/MR 与改动文件统计、过滤 Issues、追踪 CI Actions/Pipelines 失败并离线生成 Conventional Commits Release Notes（支持 CLI 与 Desktop）",
+      "summary_en": "Auto-detect GitHub/GitLab repos, inspect PRs/MRs & changed files, filter issues, check CI Actions/Pipelines & generate offline Conventional Commits changelogs (CLI & Desktop)",
+      "release_tag": "forge-ops-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-forge-ops-server"
+      ],
+      "assets": [
+        "zhuye-plugin-forge-ops-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-forge-ops-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-forge-ops-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-forge-ops-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-forge-ops-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-forge-ops-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-forge-ops-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-forge-ops-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "qa-bench",
+      "name": "qa-bench",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "HTTP 并发基准压测分位（p50/p95/p99）及 JUnit / LCOV / Cargo Test 报告分析",
+      "short_en": "Concurrent HTTP latency benchmark plus JUnit XML, LCOV coverage & cargo test parser",
+      "summary_zh": "可控并发 HTTP 基准测试器（含 SSRF 拦截与 p50/p90/p95/p99/RPS），解析 JUnit XML、lcov.info 覆盖率与 cargo test 日志，并对基线/候选报告执行自动回归门禁判定（支持 CLI 与 Desktop）",
+      "summary_en": "SSRF-guarded concurrent HTTP benchmark (p50/p90/p95/p99 & RPS), JUnit XML / LCOV / cargo test parsers & baseline vs candidate regression comparison (CLI & Desktop)",
+      "release_tag": "qa-bench-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-qa-bench-server"
+      ],
+      "assets": [
+        "zhuye-plugin-qa-bench-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-qa-bench-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-qa-bench-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-qa-bench-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-qa-bench-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-qa-bench-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-qa-bench-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-qa-bench-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
       "dir": "browser",
       "name": "browser",
       "version": "0.2.0",

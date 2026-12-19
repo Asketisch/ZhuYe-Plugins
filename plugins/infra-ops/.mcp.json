@@ -1,0 +1,6 @@
+{
+  "infra-ops": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-infra-ops-server",
+    "timeout_secs": 45
+  }
+}

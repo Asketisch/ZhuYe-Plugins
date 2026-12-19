@@ -1,0 +1,6 @@
+{
+  "diagram-studio": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-diagram-studio-server",
+    "timeout_secs": 30
+  }
+}

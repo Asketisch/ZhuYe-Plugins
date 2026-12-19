@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "session_insights": {
+      "command": "${PLUGIN_ROOT}/bin/${PLATFORM_TRIPLE}/zhuye-session-insights-server${EXE_EXT}"
+    }
+  }
+}

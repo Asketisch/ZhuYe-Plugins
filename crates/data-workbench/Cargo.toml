@@ -1,0 +1,27 @@
+[package]
+name = "data-workbench"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 本地 SQLite 数据库工作台与 CSV/TSV/JSONL SQL 分析/画像/格式转换 MCP 插件"
+
+[lib]
+name = "zhuye_data_workbench"
+
+[[bin]]
+name = "zhuye-data-workbench-server"
+path = "src/bin/zhuye-data-workbench-server.rs"
+
+[dependencies]
+plugin-mcp = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

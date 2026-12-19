@@ -38,6 +38,21 @@ class ChangedPluginsAndMatrixTest(unittest.TestCase):
             detect_changed_plugins.detect_changed_plugins(["plugins/shell/commands/shell.md", "crates/browser/src/lib.rs"]),
             ["browser", "shell"],
         )
+        self.assertEqual(
+            detect_changed_plugins.detect_changed_plugins(["crates/plugin-mcp/src/lib.rs"]),
+            [
+                "api-client",
+                "data-workbench",
+                "diagram-studio",
+                "doc-studio",
+                "forge-ops",
+                "infra-ops",
+                "qa-bench",
+                "repo-insights",
+                "security-guard",
+                "session-insights",
+            ],
+        )
 
     def test_resolve_release_matrix_validates_tags_and_targets(self) -> None:
         kms = resolve_release_matrix.resolve_plugin_release(tag_name="kms-v0.1.0")

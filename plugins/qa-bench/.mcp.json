@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "qa_bench": {
+      "command": "${PLUGIN_ROOT}/bin/${PLATFORM_TRIPLE}/zhuye-qa-bench-server${EXE_EXT}"
+    }
+  }
+}

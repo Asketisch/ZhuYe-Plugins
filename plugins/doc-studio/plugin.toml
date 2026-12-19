@@ -1,0 +1,45 @@
+# Doc Studio —— 纯 Rust Office 文档（docx/xlsx/pptx）读写生成、PDF 与图像工作台
+name = "doc-studio"
+version = "0.1.0"
+description = "纯 Rust Office 文档工作台：解析与生成 Word (.docx) / Excel (.xlsx) / PowerPoint (.pptx)、检查 PDF 与批量处理/拼图图像"
+license = "Apache-2.0"
+keywords = ["docx", "xlsx", "pptx", "pdf", "office", "image", "markdown"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "doc-studio-export", slot = "extension_center", label = "Office 文档与图像工作台", description = "从 Markdown/JSON 一键生成 .docx / .xlsx / .pptx、提取结构化表格与多图拼图", command = "/doc-export" },
+    { id = "doc-studio-slides", slot = "composer_menu", label = "导出 Word / Excel / PPT", description = "将分析结论导出为专业 .docx / .xlsx / .pptx 文件", command = "/slides" }
+]
+
+[user_config.docx_font_family]
+type = "string"
+title = "Word 默认字体"
+description = "生成 .docx 文档时的默认正文字体"
+default = "Calibri"
+
+[user_config.pptx_accent_hex]
+type = "string"
+title = "PPT / Excel 强调色（6位 Hex）"
+description = "生成 .pptx 顶栏与 .xlsx 表头的主题颜色（如 2563EB）"
+default = "2563EB"
+
+[user_config.overwrite_existing]
+type = "boolean"
+title = "允许覆盖已有输出文件"
+description = "关闭后若目标输出文件已存在则拒绝覆写"
+default = true
+
+[user_config.max_file_mb]
+type = "number"
+title = "单文档最大读取大小（MiB）"
+description = "读取大型 Office / PDF 文件时的体积上限（1..=512 MiB）"
+default = 64
+min = 1
+max = 512

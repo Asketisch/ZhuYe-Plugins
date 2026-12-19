@@ -1,0 +1,29 @@
+[package]
+name = "diagram-studio"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 纯 Rust 矢量 SVG 数据图表、分层架构图生成与 Mermaid 严格语法校验修复 MCP 插件"
+
+[lib]
+name = "zhuye_diagram_studio"
+
+[[bin]]
+name = "zhuye-diagram-studio-server"
+path = "src/bin/zhuye-diagram-studio-server.rs"
+
+[dependencies]
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+walkdir = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,38 @@
+[package]
+name = "api-client"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: HTTP/REST/GraphQL 调试、OpenAPI 探索、环境集管理、响应对比与本地 Webhook 捕获 MCP 插件"
+
+[lib]
+name = "zhuye_api_client"
+
+[[bin]]
+name = "zhuye-api-client-server"
+path = "src/bin/zhuye-api-client-server.rs"
+
+[dependencies]
+base64 = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+hmac = { workspace = true }
+parking_lot = { workspace = true }
+plugin-mcp = { workspace = true }
+reqwest = { workspace = true }
+sanitize = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+wiremock = { workspace = true }
+
+[lints]
+workspace = true

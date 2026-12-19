@@ -1,0 +1,47 @@
+# Session Insights —— 会话轨迹诊断、站会工作日志与上下文工程文档审计插件
+name = "session-insights"
+version = "0.1.0"
+description = "基于本地 ZhuYe 会话 JSONL 轨迹分析工具浪费与死循环、生成脱敏每日站会工作摘要、导出评测集并审计 AGENTS/SKILL 文档"
+license = "Apache-2.0"
+keywords = ["session", "trace", "standup", "analytics", "agents-md", "eval"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "session-insights-panel", slot = "extension_center", label = "会话诊断与站会日报", description = "扫描本机 ZhuYe 历史会话、定位重复工具死循环、汇总每日工作摘要与审计 AGENTS/SKILL 文档", command = "/standup" },
+    { id = "session-insights-context", slot = "composer_menu", label = "检查 AGENTS/SKILL 文档", description = "一键检查工作区 AGENTS.md / SKILL.md / plugin.toml 的链接与预算规范", command = "/lint-context" }
+]
+
+[user_config.sessions_dir]
+type = "string"
+title = "自定义会话日志目录"
+description = "留空则自动探测 $ZHUYE_HOME/sessions 与 $ZHUYE_HOME/rollouts"
+default = ""
+
+[user_config.agents_budget_kb]
+type = "number"
+title = "AGENTS.md 体积上限（KiB）"
+description = "超过该体积时提示拆分按需披露子文档（4..=512）"
+default = 32
+min = 4
+max = 512
+
+[user_config.skill_budget_lines]
+type = "number"
+title = "SKILL.md 行数预算上限"
+description = "单个 SKILL.md 超过该行数时提示精简（50..=5000）"
+default = 500
+min = 50
+max = 5000
+
+[user_config.redact_before_export]
+type = "boolean"
+title = "导出评测集前强制脱敏"
+description = "默认 true：通过 zhuye_sanitize 抹除密钥/Token 后再落盘评测 JSONL"
+default = true

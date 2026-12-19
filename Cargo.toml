@@ -16,6 +16,17 @@ members = [
     "crates/memory-distill",
     "crates/remote-ipc",
     "crates/remote-host",
+    "crates/plugin-mcp",
+    "crates/data-workbench",
+    "crates/api-client",
+    "crates/doc-studio",
+    "crates/diagram-studio",
+    "crates/security-guard",
+    "crates/infra-ops",
+    "crates/repo-insights",
+    "crates/session-insights",
+    "crates/forge-ops",
+    "crates/qa-bench",
 ]
 
 [workspace.package]
@@ -50,8 +61,9 @@ bm25           = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef
 rollout        = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef4d1b91f6da21b7402d169aa05287cb421a" }
 sanitize       = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "190fef4d1b91f6da21b7402d169aa05287cb421a" }
 
-# Local plugin-side IPC contract (mirrors ZhuYe-Desktop crates/remote-ipc)
+# Local plugin-side IPC & shared MCP framework
 zhuye-remote-ipc = { package = "remote-ipc", path = "crates/remote-ipc" }
+plugin-mcp       = { path = "crates/plugin-mcp" }
 
 # Shared external dependencies
 tokio              = { version = "1", features = ["full"] }
@@ -75,6 +87,18 @@ portable-pty       = "0.9.0"
 tempfile           = "3"
 mimalloc           = "0.1"
 wiremock           = "0.6"
+rusqlite           = { version = "0.41", features = ["bundled"] }
+image              = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+pulldown-cmark     = "0.13"
+quick-xml          = "0.41"
+flate2             = "1"
+crc32fast          = "1"
+walkdir            = "2.5"
+globset            = "0.4"
+toml               = "0.8"
+hmac               = "0.13"
+hex                = "0.4"
+base64             = "0.23"
 
 [profile.release]
 lto = "thin"

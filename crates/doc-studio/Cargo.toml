@@ -1,0 +1,32 @@
+[package]
+name = "doc-studio"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 纯 Rust Office 文档（docx/xlsx/pptx）读写生成、PDF 检查与图像处理 MCP 插件"
+
+[lib]
+name = "zhuye_doc_studio"
+
+[[bin]]
+name = "zhuye-doc-studio-server"
+path = "src/bin/zhuye-doc-studio-server.rs"
+
+[dependencies]
+chrono = { workspace = true }
+crc32fast = { workspace = true }
+flate2 = { workspace = true }
+image = { workspace = true }
+plugin-mcp = { workspace = true }
+pulldown-cmark = { workspace = true }
+quick-xml = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

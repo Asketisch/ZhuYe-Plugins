@@ -1,0 +1,28 @@
+[package]
+name = "infra-ops"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 系统健康诊断、本地端口进程探测、流式日志(.gz)聚类分析与 Docker/K8s 只读/门控运维 MCP 插件"
+
+[lib]
+name = "zhuye_infra_ops"
+
+[[bin]]
+name = "zhuye-infra-ops-server"
+path = "src/bin/zhuye-infra-ops-server.rs"
+
+[dependencies]
+flate2 = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

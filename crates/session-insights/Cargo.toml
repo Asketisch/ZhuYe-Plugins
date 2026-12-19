@@ -1,0 +1,31 @@
+[package]
+name = "session-insights"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 会话轨迹诊断/浪费分析、每日脱敏工作日志摘要、评测用例导出与 AGENTS/SKILL 上下文文档审计 MCP 插件"
+
+[lib]
+name = "zhuye_session_insights"
+
+[[bin]]
+name = "zhuye-session-insights-server"
+path = "src/bin/zhuye-session-insights-server.rs"
+
+[dependencies]
+chrono = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+sanitize = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+walkdir = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

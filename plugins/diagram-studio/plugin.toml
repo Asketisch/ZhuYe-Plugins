@@ -1,0 +1,30 @@
+# Diagram Studio —— 纯 Rust 矢量 SVG 图表、架构拓扑图与 Mermaid 语法校验修复插件
+name = "diagram-studio"
+version = "0.1.0"
+description = "纯 Rust 矢量 SVG 数据图表（柱状/折线/面积/散点/饼环/热力/甘特）、分层架构图生成与 Mermaid 严格校验自动修复"
+license = "Apache-2.0"
+keywords = ["svg", "chart", "mermaid", "diagram", "architecture", "visualization"]
+commands = "./commands"
+skills = "./skills"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "diagram-studio-chart", slot = "extension_center", label = "矢量图表与架构可视化", description = "生成 zhuye-dark/light 主题 SVG 统计图、分层架构图与项目依赖拓扑", command = "/chart" },
+    { id = "diagram-studio-mermaid", slot = "composer_menu", label = "Mermaid 语法检查与修复", description = "提前校验 Mermaid 括号引号与块闭合问题", command = "/mermaid-check" }
+]
+
+[user_config.default_theme]
+type = "string"
+title = "默认 SVG 主题（zhuye-dark / zhuye-light / minimal-print）"
+description = "生成矢量图表与架构图时默认使用的视觉配色主题"
+default = "zhuye-dark"
+
+[user_config.strict_mermaid]
+type = "boolean"
+title = "严格 Mermaid 校验模式"
+description = "开启后将未加引号的特殊字符与兼容性警告也判为需修复"
+default = true

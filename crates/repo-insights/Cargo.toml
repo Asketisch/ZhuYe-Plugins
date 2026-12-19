@@ -1,0 +1,31 @@
+[package]
+name = "repo-insights"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 零配置代码库统计画像、多语言结构大纲、Git 热点/Diff 风险审查与安全 Dry-Run Codemod MCP 插件"
+
+[lib]
+name = "zhuye_repo_insights"
+
+[[bin]]
+name = "zhuye-repo-insights-server"
+path = "src/bin/zhuye-repo-insights-server.rs"
+
+[dependencies]
+chrono = { workspace = true }
+globset = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+walkdir = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -34,6 +34,9 @@ def build_path_owner_map(catalog_path: Path | None = None) -> list[tuple[str, st
         source_crate = entry.get("source_crate", "").strip("/")
         if source_crate:
             rules.append((f"{source_crate}/", pdir))
+            cargo_toml = cpath.parents[1] / source_crate / "Cargo.toml"
+            if cargo_toml.is_file() and "plugin-mcp" in cargo_toml.read_text(encoding="utf-8"):
+                rules.append(("crates/plugin-mcp/", pdir))
         if pdir == "remote-connect":
             rules.append(("crates/remote-ipc/", pdir))
         if pdir == "plugin-demo":

@@ -15,14 +15,32 @@ import sync_catalog  # noqa: E402
 
 
 class CatalogSyncTest(unittest.TestCase):
-    def test_catalog_loads_all_17_plugins_with_explicit_hosts(self) -> None:
+    def test_catalog_loads_all_27_plugins_with_explicit_hosts(self) -> None:
         repo_cfg, entries = sync_catalog.load_validated_catalog(ROOT)
         self.assertEqual(repo_cfg.get("github"), "Asketisch/ZhuYe-Plugins")
-        self.assertEqual(len(entries), 17)
+        self.assertEqual(len(entries), 27)
 
         by_dir = {e["dir"]: e for e in entries}
         # Shared plugins
-        for name in ("kms", "shell", "git-tools", "computer-use", "memory-distill", "code-search", "plugin-demo"):
+        for name in (
+            "kms",
+            "shell",
+            "git-tools",
+            "computer-use",
+            "memory-distill",
+            "code-search",
+            "data-workbench",
+            "api-client",
+            "doc-studio",
+            "diagram-studio",
+            "security-guard",
+            "infra-ops",
+            "repo-insights",
+            "session-insights",
+            "forge-ops",
+            "qa-bench",
+            "plugin-demo",
+        ):
             self.assertEqual(by_dir[name]["hosts"], ["cli", "desktop"])
         # Host-specific separation
         self.assertEqual(by_dir["browser"]["hosts"], ["cli"])
@@ -49,6 +67,21 @@ class CatalogSyncTest(unittest.TestCase):
         # builtin-metadata entries are catalog metadata only: no release tag, no downloadable assets
         self.assertNotIn("release_tag", by_dir["web-search"])
         self.assertNotIn("assets", by_dir["web-search"])
+
+    def test_hooks_json_matchers_are_wildcard_compatible(self) -> None:
+        """zhuye-agent wildcard_match only supports '*' and '?', never regex '|' or '()'."""
+        for hooks_path in sorted((ROOT / "plugins").glob("*/hooks/hooks.json")):
+            data = json.loads(hooks_path.read_text(encoding="utf-8"))
+            for event_name, entries in data.get("hooks", {}).items():
+                for entry in entries:
+                    matcher = entry.get("matcher")
+                    if matcher is not None:
+                        for bad in ("|", "(", ")", "[", "]"):
+                            self.assertNotIn(
+                                bad,
+                                matcher,
+                                f"{hooks_path} {event_name} matcher {matcher!r} uses unsupported regex char {bad!r}",
+                            )
 
 
 if __name__ == "__main__":
