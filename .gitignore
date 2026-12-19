@@ -1,5 +1,8 @@
 /target/
 /dist/
+/dist-smoke/
+/dist-e2e/
+/.test-results/
 **/*.tar.gz
 **/*.zip
 **/*.sha256

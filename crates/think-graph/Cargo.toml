@@ -1,0 +1,27 @@
+[package]
+name = "think-graph"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 对标 Sequential Thinking 的结构化推理图谱插件（持久化步骤记录、假设/证据、分支探索、审计修订链与 Mermaid 导出）"
+
+[lib]
+name = "zhuye_think_graph"
+
+[[bin]]
+name = "zhuye-think-graph-server"
+path = "src/bin/zhuye-think-graph-server.rs"
+
+[dependencies]
+chrono = { workspace = true }
+plugin-mcp = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

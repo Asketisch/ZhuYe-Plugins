@@ -1,0 +1,29 @@
+[package]
+name = "repo-pack"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 对标 Repomix / mcp-git-ingest 的仓库上下文打包器（目录树、Token 估算、密钥脱敏、Markdown/XML/JSON 分片输出）"
+
+[lib]
+name = "zhuye_repo_pack"
+
+[[bin]]
+name = "zhuye-repo-pack-server"
+path = "src/bin/zhuye-repo-pack-server.rs"
+
+[dependencies]
+globset = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+walkdir = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

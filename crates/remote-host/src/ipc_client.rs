@@ -145,6 +145,8 @@ pub async fn run_sidecar_client(addr: &str, expected_token: &str) -> Result<(), 
         }
     }
 
+    // 修复原因：SidecarState 内部 Arc 仍持有 outbound sender 克隆，仅 drop 局部 out_tx 会导致 write_task.await 永久死锁。
+    state.clear_outbound();
     drop(out_tx);
     let _ = write_task.await;
     Ok(())

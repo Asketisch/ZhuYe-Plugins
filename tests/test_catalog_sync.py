@@ -15,10 +15,10 @@ import sync_catalog  # noqa: E402
 
 
 class CatalogSyncTest(unittest.TestCase):
-    def test_catalog_loads_all_32_plugins_with_explicit_hosts(self) -> None:
+    def test_catalog_loads_all_44_plugins_with_explicit_hosts(self) -> None:
         repo_cfg, entries = sync_catalog.load_validated_catalog(ROOT)
         self.assertEqual(repo_cfg.get("github"), "Asketisch/ZhuYe-Plugins")
-        self.assertEqual(len(entries), 32)
+        self.assertEqual(len(entries), 44)
 
         by_dir = {e["dir"]: e for e in entries}
         # Shared plugins
@@ -44,6 +44,18 @@ class CatalogSyncTest(unittest.TestCase):
             "openwiki",
             "spec-review",
             "web-research",
+            "error-procedures",
+            "session-scope",
+            "code-graph",
+            "notify-bridge",
+            "config-vault",
+            "paper-cite",
+            "free-search",
+            "docs-lookup",
+            "patch-apply",
+            "task-board",
+            "repo-pack",
+            "think-graph",
             "plugin-demo",
         ):
             self.assertEqual(by_dir[name]["hosts"], ["cli", "desktop"])
@@ -87,6 +99,14 @@ class CatalogSyncTest(unittest.TestCase):
                                 matcher,
                                 f"{hooks_path} {event_name} matcher {matcher!r} uses unsupported regex char {bad!r}",
                             )
+
+    def test_all_releasable_plugins_have_registered_e2e_script(self) -> None:
+        res = subprocess.run(
+            [sys.executable, str(ROOT / "tests" / "e2e" / "check_coverage.py"), "--strict"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
 
 if __name__ == "__main__":

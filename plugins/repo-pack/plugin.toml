@@ -1,0 +1,44 @@
+# Repo Pack —— 对标 Repomix / mcp-git-ingest 的仓库上下文打包器
+name = "repo-pack"
+version = "0.1.0"
+description = "将仓库或指定 glob 子集打包为自动脱敏、Token 预算分片的 Markdown/XML/JSON 文档（自动跳过二进制与构建产物，支持注释/空行压缩）"
+license = "Apache-2.0"
+keywords = ["repomix", "pack", "context", "tokens", "xml", "llm", "ingest"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "repo-pack-panel", slot = "extension_center", label = "仓库上下文打包器 (Repomix)", description = "统计仓库 Token 分布并生成脱敏分片 XML/Markdown 上下文包", command = "/repo-pack" }
+]
+
+[user_config.exclude_globs]
+type = "string"
+title = "默认排除 Glob（逗号分隔）"
+description = "忽略构建产物、锁文件与压缩资源"
+default = "target/**,node_modules/**,.git/**,dist/**,build/**,.venv/**,__pycache__/**,*.lock,*.min.js,*.min.css"
+
+[user_config.max_file_kb]
+type = "number"
+title = "单文件最大纳入体积（KiB）"
+description = "范围 8..=4096"
+default = 256
+min = 8
+max = 4096
+
+[user_config.mask_secrets]
+type = "boolean"
+title = "自动脱敏疑似明文密钥"
+description = "默认 true"
+default = true
+
+[user_config.allow_write]
+type = "boolean"
+title = "允许输出打包文件至磁盘"
+description = "仅在传入 output_path 时写入"
+default = true

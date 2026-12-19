@@ -1,0 +1,6 @@
+{
+  "repo-pack": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-repo-pack-server",
+    "timeout_secs": 30
+  }
+}

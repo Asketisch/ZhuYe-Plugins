@@ -1,0 +1,32 @@
+[package]
+name = "error-procedures"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 按工具报错按需注入的零常驻开销经验卡记忆插件（PostToolUseFailure/PostToolUse Hook + 20 张内置排障卡 + 自进化管理 MCP）"
+
+[lib]
+name = "zhuye_error_procedures"
+
+[[bin]]
+name = "zhuye-error-procedures-server"
+path = "src/bin/zhuye-error-procedures-server.rs"
+
+[[bin]]
+name = "zhuye-proc-hook"
+path = "src/bin/zhuye-proc-hook.rs"
+
+[dependencies]
+chrono = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

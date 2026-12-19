@@ -1,0 +1,6 @@
+{
+  "patch-apply": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-patch-apply-server",
+    "timeout_secs": 30
+  }
+}

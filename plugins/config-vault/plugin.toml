@@ -1,0 +1,24 @@
+# Config Vault —— 配置快照、回滚、脱敏导出与健康体检医生插件
+name = "config-vault"
+version = "0.1.0"
+description = "管理 $ZHUYE_HOME 配置文件的时间戳快照、行级脱敏 Diff、安全回滚（自动创建 pre-restore 保存点）、脱敏迁移包导出与语法/权限/软链体检"
+license = "Apache-2.0"
+keywords = ["config", "backup", "snapshot", "restore", "doctor", "health", "redact"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "config-vault-panel", slot = "extension_center", label = "配置保险箱与健康体检", description = "快照备份、脱敏导出、回滚保存点与 ~/.zhuye 配置语法/权限体检", command = "/cfg-doctor" }
+]
+
+[user_config.allow_restore]
+type = "boolean"
+title = "允许执行快照回滚覆盖线上配置"
+description = "默认 false 安全门；开启后回滚前仍会自动保存 pre-restore 保存点"
+default = false

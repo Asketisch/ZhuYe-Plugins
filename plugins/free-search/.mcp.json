@@ -1,0 +1,6 @@
+{
+  "free-search": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-free-search-server",
+    "timeout_secs": 45
+  }
+}

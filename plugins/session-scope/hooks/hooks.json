@@ -1,0 +1,13 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "read", "hooks": [{ "type": "command", "command": "${PLUGIN_ROOT}/bin/zhuye-scope-hook", "timeout": 5 }] },
+      { "matcher": "write", "hooks": [{ "type": "command", "command": "${PLUGIN_ROOT}/bin/zhuye-scope-hook", "timeout": 5 }] },
+      { "matcher": "edit", "hooks": [{ "type": "command", "command": "${PLUGIN_ROOT}/bin/zhuye-scope-hook", "timeout": 5 }] },
+      { "matcher": "delete", "hooks": [{ "type": "command", "command": "${PLUGIN_ROOT}/bin/zhuye-scope-hook", "timeout": 5 }] },
+      { "matcher": "notebook_edit", "hooks": [{ "type": "command", "command": "${PLUGIN_ROOT}/bin/zhuye-scope-hook", "timeout": 5 }] },
+      { "matcher": "grep", "hooks": [{ "type": "command", "command": "${PLUGIN_ROOT}/bin/zhuye-scope-hook", "timeout": 5 }] },
+      { "matcher": "glob", "hooks": [{ "type": "command", "command": "${PLUGIN_ROOT}/bin/zhuye-scope-hook", "timeout": 5 }] }
+    ]
+  }
+}

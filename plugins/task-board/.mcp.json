@@ -1,0 +1,6 @@
+{
+  "task-board": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-task-board-server",
+    "timeout_secs": 30
+  }
+}

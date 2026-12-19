@@ -1,0 +1,6 @@
+{
+  "think-graph": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-think-graph-server",
+    "timeout_secs": 30
+  }
+}

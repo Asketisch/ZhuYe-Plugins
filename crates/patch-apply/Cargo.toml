@@ -1,0 +1,26 @@
+[package]
+name = "patch-apply"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 全有或全无原子多文件 Unified Diff 补丁引擎（模糊行号匹配、冲突诊断、Dry-Run 预览与 .bak 备份回滚）"
+
+[lib]
+name = "zhuye_patch_apply"
+
+[[bin]]
+name = "zhuye-patch-apply-server"
+path = "src/bin/zhuye-patch-apply-server.rs"
+
+[dependencies]
+plugin-mcp = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

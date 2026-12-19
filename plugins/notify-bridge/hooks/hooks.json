@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "TurnSettled": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${PLUGIN_ROOT}/bin/zhuye-notify-hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

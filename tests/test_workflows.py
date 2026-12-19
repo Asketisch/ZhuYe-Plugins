@@ -39,11 +39,19 @@ class WorkflowsTest(unittest.TestCase):
         toolchain_step = next(s for s in rust_steps if str(s.get("uses", "")).startswith("dtolnay/rust-toolchain"))
         self.assertNotIn("wasm32-wasip2", toolchain_step["with"].get("components", ""))
         self.assertIn("wasm32-wasip2", toolchain_step["with"].get("targets", ""))
+        ci_raw = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("tests/e2e/check_coverage.py --strict", ci_raw)
+        self.assertIn("tests/e2e/check_ignored.py", ci_raw)
+        self.assertIn("tests/e2e/run.py", ci_raw)
+        self.assertIn("tests/e2e/verify_archive.py", ci_raw)
 
         rel_raw = (WORKFLOWS / "release-plugin.yml").read_text(encoding="utf-8")
         self.assertIn("make_latest: 'false'", rel_raw)
         self.assertIn("merge_release_checksums.py", rel_raw)
         self.assertIn("Swatinem/rust-cache@v2", rel_raw)
+        self.assertIn("tests/e2e/check_coverage.py --strict", rel_raw)
+        self.assertIn("tests/e2e/verify_archive.py", rel_raw)
+        self.assertIn("verify_e2e_proof", rel_raw)
         self.assertIn('if [ -n "${{ inputs.plugin }}" ]', rel_raw)
         self.assertNotIn('if [ "${{ github.event_name }}" = "push" ]; then\n            python3 scripts/resolve_release_matrix.py', rel_raw)
 
@@ -63,6 +71,8 @@ class WorkflowsTest(unittest.TestCase):
         self.assertIn("Swatinem/rust-cache@v2", raw)
         self.assertIn("scripts/plan_batch_release.py", raw)
         self.assertIn("scripts/publish_batch_releases.py", raw)
+        self.assertIn("tests/e2e/check_coverage.py --strict", raw)
+        self.assertIn("tests/e2e/verify_archive.py", raw)
         self.assertNotIn("${{ matrix.plugin }}", raw)
         # artifact 名必须用全局唯一 leg id
         self.assertIn("name: batch-${{ matrix.id }}", raw)
@@ -73,6 +83,7 @@ class WorkflowsTest(unittest.TestCase):
         pub_raw = (ROOT / "scripts" / "publish_batch_releases.py").read_text(encoding="utf-8")
         self.assertIn("--latest=false", pub_raw)
         self.assertIn("merge_release_checksums", pub_raw)
+        self.assertIn("verify_e2e_proof", pub_raw)
         self.assertIn('if tag == "catalog":', pub_raw)
 
         # catalog 刷新必须单作业收口:其余作业不得直接写浮动 Release

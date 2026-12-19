@@ -1,0 +1,38 @@
+# Think Graph —— 结构化推理暂存区与审计修订图谱插件
+name = "think-graph"
+version = "0.1.0"
+description = "对标 Sequential Thinking MCP 的持久化推理图谱：支持步骤追加、假设/证据、备选分支、审计修订链与 Mermaid/摘要导出"
+license = "Apache-2.0"
+keywords = ["reasoning", "sequential-thinking", "thinking", "branches", "mermaid"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "think-graph-panel", slot = "extension_center", label = "结构化推理图谱", description = "沉淀分步推导、修订谱系与备选分支，输出 Mermaid 流程图与收敛摘要", command = "/think" }
+]
+
+[user_config.storage_dir]
+type = "string"
+title = "推理会话持久化目录"
+description = "默认 `$ZHUYE_HOME/think-graph`"
+default = "$ZHUYE_HOME/think-graph"
+
+[user_config.max_thoughts]
+type = "number"
+title = "单会话最大节点数"
+description = "防止无界追加（10..=2000）"
+default = 200
+min = 10
+max = 2000
+
+[user_config.allow_writes]
+type = "boolean"
+title = "允许写入或清空会话"
+description = "关闭后仅允许只读查看与摘要"
+default = true

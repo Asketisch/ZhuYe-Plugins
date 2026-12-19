@@ -1,0 +1,32 @@
+[package]
+name = "paper-cite"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 稍后阅读收件箱（Reading Inbox）、BibTeX 解析校验、APA/IEEE/MLA/GB-T-7714 引用格式化、DOI 元数据查询与文献综述矩阵 MCP 插件"
+
+[lib]
+name = "zhuye_paper_cite"
+
+[[bin]]
+name = "zhuye-paper-cite-server"
+path = "src/bin/zhuye-paper-cite-server.rs"
+
+[dependencies]
+chrono = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

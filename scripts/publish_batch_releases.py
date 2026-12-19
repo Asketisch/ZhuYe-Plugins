@@ -74,6 +74,45 @@ def _release_exists(tag: str, *, cwd: Path = ROOT) -> bool:
     return res.returncode == 0
 
 
+def verify_e2e_proof(
+    *,
+    batch_assets_dir: Path,
+    plugin_dir: str,
+    version: str,
+) -> Path:
+    """Require at least one passing archive-level full E2E proof JSON for the plugin."""
+    proofs = sorted(
+        p
+        for p in batch_assets_dir.rglob(f"e2e-result-{plugin_dir}-*.json")
+        if p.is_file()
+    )
+    if not proofs:
+        raise ValueError(
+            f"missing E2E proof JSON (e2e-result-{plugin_dir}-*.json) under {batch_assets_dir}; refusing release"
+        )
+    full_pass: list[Path] = []
+    for pf in proofs:
+        try:
+            obj = json.loads(pf.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(f"invalid E2E proof JSON {pf}: {exc}") from exc
+        if obj.get("plugin") != plugin_dir:
+            raise ValueError(f"E2E proof plugin mismatch in {pf}: got {obj.get('plugin')!r}, expected {plugin_dir!r}")
+        if obj.get("version") != version:
+            raise ValueError(f"E2E proof version mismatch in {pf}: got {obj.get('version')!r}, expected {version!r}")
+        if obj.get("mode") != "archive":
+            raise ValueError(f"E2E proof in {pf} is not archive-mode: {obj.get('mode')!r}")
+        if obj.get("status") != "PASS":
+            raise ValueError(f"E2E proof failed in {pf}: status={obj.get('status')!r}")
+        if obj.get("verify_mode", "full") == "full":
+            full_pass.append(pf)
+    if not full_pass:
+        raise ValueError(
+            f"no full (non-layout-only) passing E2E proof found for {plugin_dir} v{version}; refusing release"
+        )
+    return full_pass[0]
+
+
 def publish_single_plugin(
     *,
     entry: dict,
@@ -82,15 +121,23 @@ def publish_single_plugin(
     target_sha: str,
     catalog_path: Path | None = None,
     dry_run: bool = False,
+    require_e2e_proof: bool = True,
     cwd: Path = ROOT,
 ) -> None:
-    """Verify checksums and create or update one plugin's GitHub Release."""
+    """Verify E2E proof + checksums and create or update one plugin's GitHub Release."""
     plugin_dir = entry["dir"]
     manifest_name = entry["manifest_name"]
     version = entry["version"]
     tag = entry["tag"]
     if tag == "catalog":
         raise ValueError("refusing to write floating 'catalog' release from batch publisher")
+
+    if require_e2e_proof:
+        verify_e2e_proof(
+            batch_assets_dir=batch_assets_dir,
+            plugin_dir=plugin_dir,
+            version=version,
+        )
 
     plugin_stage = collect_plugin_assets(
         batch_assets_dir=batch_assets_dir,
@@ -106,7 +153,11 @@ def publish_single_plugin(
         catalog_path=catalog_path,
     )
 
-    files = [str(p.resolve()) for p in sorted(plugin_stage.iterdir()) if p.is_file()]
+    files = [
+        str(p.resolve())
+        for p in sorted(plugin_stage.iterdir())
+        if p.is_file() and not p.name.startswith("e2e-result-")
+    ]
     if dry_run:
         print(f"[dry-run] publish {tag} ({len(files)} files, target={target_sha})")
         return
@@ -144,6 +195,7 @@ def publish_batch(
     target_sha: str,
     catalog_path: Path | None = None,
     dry_run: bool = False,
+    require_e2e_proof: bool = True,
     cwd: Path = ROOT,
 ) -> tuple[list[str], list[tuple[str, str]]]:
     """Publish all pending plugins; isolate per-plugin errors so unaffected plugins still ship."""
@@ -159,6 +211,7 @@ def publish_batch(
                 target_sha=target_sha,
                 catalog_path=catalog_path,
                 dry_run=dry_run,
+                require_e2e_proof=require_e2e_proof,
                 cwd=cwd,
             )
             succeeded.append(tag)

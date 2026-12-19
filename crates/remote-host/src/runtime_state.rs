@@ -78,6 +78,11 @@ impl SidecarState {
         *self.inner.outbound.write() = Some(outbound);
     }
 
+    /// 停机时释放共享的出站通道句柄，避免 `write_task.await` 因残留 `Arc` 克隆而永久阻塞。
+    pub fn clear_outbound(&self) {
+        *self.inner.outbound.write() = None;
+    }
+
     pub fn update_config(&self, config: RemoteConfig, accel: DownloadAccelSnapshot) {
         *self.inner.config.write() = config;
         *self.inner.download_accel.write() = accel;

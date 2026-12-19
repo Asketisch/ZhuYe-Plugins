@@ -18,6 +18,15 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 VALID_KINDS = {"binary-release", "example", "builtin-metadata"}
 VALID_HOSTS = {"cli", "desktop"}
+VALID_E2E_TIERS = {
+    "offline",
+    "loopback",
+    "degraded-shim",
+    "wasm",
+    "optional-model",
+    "optional-gui",
+    "optional-net",
+}
 
 
 def parse_workspace_members(root_dir: Path) -> set[str]:
@@ -81,6 +90,16 @@ def load_validated_catalog(root_dir: Path) -> tuple[dict, list[dict]]:
                 raise RuntimeError(f"plugin {pdir} build_script missing: {build_script!r}")
             if not entry.get("targets"):
                 raise RuntimeError(f"plugin {pdir} must declare targets")
+            e2e_script = str(entry.get("e2e_script", "")).strip()
+            if not e2e_script or not e2e_script.endswith(".py") or not (root_dir / e2e_script).is_file():
+                raise RuntimeError(
+                    f"plugin {pdir} missing valid e2e_script (required before release): {e2e_script!r}"
+                )
+            e2e_tier = str(entry.get("e2e_tier", "")).strip()
+            if e2e_tier not in VALID_E2E_TIERS:
+                raise RuntimeError(
+                    f"plugin {pdir} has invalid/missing e2e_tier={e2e_tier!r} (expected one of {sorted(VALID_E2E_TIERS)})"
+                )
 
         if kind == "binary-release":
             source_crate = entry.get("source_crate", "").rstrip("/")
@@ -107,6 +126,23 @@ def load_validated_catalog(root_dir: Path) -> tuple[dict, list[dict]]:
     missing = sorted(disk_dirs - seen_dirs)
     if missing:
         raise RuntimeError(f"plugin directories on disk not registered in catalog.toml: {', '.join(missing)}")
+
+    # Ensure no orphan E2E scripts live under tests/e2e/plugins/ without a catalog entry.
+    e2e_plugins_dir = root_dir / "tests" / "e2e" / "plugins"
+    if e2e_plugins_dir.is_dir():
+        registered_e2e = {
+            (root_dir / str(e["e2e_script"])).resolve()
+            for e in merged
+            if e.get("e2e_script")
+        }
+        disk_e2e = {
+            p.resolve()
+            for p in sorted(e2e_plugins_dir.glob("*.py"))
+            if p.name != "__init__.py"
+        }
+        orphans = sorted(str(p.relative_to(root_dir.resolve())) for p in disk_e2e - registered_e2e)
+        if orphans:
+            raise RuntimeError(f"orphan E2E scripts not registered in catalog.toml: {', '.join(orphans)}")
 
     return repo_cfg, merged
 

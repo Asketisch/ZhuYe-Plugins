@@ -1,0 +1,55 @@
+# Session Scope —— 会话级最小权限文件系统边界与只读目录守卫
+name = "session-scope"
+version = "0.1.0"
+description = "基于 PreToolUse Hook 强制约束会话读写在当前工作区及显式白名单内，保护只读子模块/vendor 目录免被误改，支持 `.zhuye/scope.json` 项目策略"
+license = "Apache-2.0"
+keywords = ["scope", "sandbox", "permissions", "boundary", "readonly", "hook"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+hooks = "./hooks/hooks.json"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "session-scope-panel", slot = "extension_center", label = "会话目录边界守卫", description = "限制读写在当前工作区内，并保护 vendor / third_party / 只读 submodule 免遭误改", command = "/scope" }
+]
+
+[user_config.mode]
+type = "string"
+title = "守卫模式（enforce / ask / warn / off）"
+description = "enforce（默认）：拦截越界与只读目录写入；ask：触发人工确认；warn：注入提醒不阻断；off：关闭"
+default = "enforce"
+
+[user_config.allowed_extra_roots]
+type = "string"
+title = "额外允许访问的根目录（逗号分隔绝对路径）"
+description = "例如共享公共库或 `/tmp`"
+default = ""
+
+[user_config.read_only_globs]
+type = "string"
+title = "只读保护 Glob（逗号分隔，相对工作区）"
+description = "允许读取但禁止写入/编辑/删除"
+default = "vendor/**,third_party/**,zhuye-agent/**"
+
+[user_config.deny_globs]
+type = "string"
+title = "完全禁止读写 Glob（逗号分隔）"
+description = "无论读写均拦截（如 *.prod.env）"
+default = ""
+
+[user_config.allow_read_zhuye_home]
+type = "boolean"
+title = "允许只读访问 $ZHUYE_HOME"
+description = "默认 true（便于读取技能与插件清单）"
+default = true
+
+[user_config.audit_log]
+type = "boolean"
+title = "记录越界拦截审计日志"
+description = "写入 $ZHUYE_HOME/session-scope/audit.jsonl"
+default = true

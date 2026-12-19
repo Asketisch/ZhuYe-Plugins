@@ -32,6 +32,18 @@ members = [
     "crates/openwiki",
     "crates/spec-review",
     "crates/web-research",
+    "crates/error-procedures",
+    "crates/session-scope",
+    "crates/code-graph",
+    "crates/notify-bridge",
+    "crates/config-vault",
+    "crates/paper-cite",
+    "crates/free-search",
+    "crates/docs-lookup",
+    "crates/patch-apply",
+    "crates/task-board",
+    "crates/repo-pack",
+    "crates/think-graph",
 ]
 
 [workspace.package]

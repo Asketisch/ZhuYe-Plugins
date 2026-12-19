@@ -18,7 +18,7 @@ class PlanBatchReleaseTest(unittest.TestCase):
     def test_full_plan_covers_every_plugin_target_exactly_once(self) -> None:
         plan = plan_batch_release.plan_batch_release(check_origin=False)
         dirs = [p["dir"] for p in plan["plugins"]]
-        self.assertEqual(len(dirs), 24)
+        self.assertEqual(len(dirs), 36)
         self.assertEqual(len(set(dirs)), len(dirs))
 
         expected: set[tuple[str, str]] = set()
@@ -91,8 +91,8 @@ class PlanBatchReleaseTest(unittest.TestCase):
     def test_chunking_keeps_same_target_contiguous_on_macos(self) -> None:
         plan = plan_batch_release.plan_batch_release(check_origin=False)
         mac_legs = [leg for leg in plan["legs"] if leg["runner"] == "macos-15"]
-        self.assertEqual([leg["leg"] for leg in mac_legs], list(range(1, 13)))
-        self.assertEqual([len(leg["tasks"]) for leg in mac_legs], [4] * 11 + [2])
+        self.assertEqual([leg["leg"] for leg in mac_legs], list(range(1, 19)))
+        self.assertEqual([len(leg["tasks"]) for leg in mac_legs], [4] * 17 + [2])
         # Same-target tasks are contiguous across legs (at most one boundary leg spans two arches).
         self.assertLessEqual(sum(len(leg["targets"]) > 1 for leg in mac_legs), 1)
 
@@ -142,6 +142,30 @@ class PlanBatchReleaseTest(unittest.TestCase):
         self.assertIn("has_changes=true", content)
         self.assertIn('"dir":"kms"', content.replace(" ", ""))
         self.assertIn("toolchain_targets", content)
+
+    def test_missing_e2e_script_blocks_batch_plan(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plugins" / "alpha").mkdir(parents=True)
+            (root / "plugins" / "alpha" / "plugin.toml").write_text(
+                'name = "alpha"\nversion = "0.1.0"\n', encoding="utf-8"
+            )
+            (root / "plugins" / "catalog.toml").write_text(
+                '[[plugins]]\ndir = "alpha"\nkind = "binary-release"\nhosts = ["cli"]\ntargets = ["x86_64-unknown-linux-gnu"]\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError) as ctx:
+                plan_batch_release.plan_batch_release(root_dir=root, check_origin=False)
+            self.assertIn("e2e_script", str(ctx.exception))
+
+    def test_verify_mode_marks_cross_targets_layout_only(self) -> None:
+        plan = plan_batch_release.plan_batch_release(plugins=["kms"], check_origin=False)
+        modes = {t["target"]: t["verify_mode"] for leg in plan["legs"] for t in leg["tasks"]}
+        self.assertEqual(modes["aarch64-apple-darwin"], "full")
+        self.assertEqual(modes["x86_64-apple-darwin"], "layout-only")
+        self.assertEqual(modes["x86_64-unknown-linux-gnu"], "full")
 
 
 if __name__ == "__main__":

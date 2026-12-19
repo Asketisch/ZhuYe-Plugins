@@ -1,0 +1,27 @@
+[package]
+name = "task-board"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 项目级持久化 Kanban 任务看板插件（列流转、依赖阻塞校验、人工审阅门、WIP 限制与离线 HTML/Markdown 看板导出）"
+
+[lib]
+name = "zhuye_task_board"
+
+[[bin]]
+name = "zhuye-task-board-server"
+path = "src/bin/zhuye-task-board-server.rs"
+
+[dependencies]
+chrono = { workspace = true }
+plugin-mcp = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

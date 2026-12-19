@@ -65,6 +65,8 @@ jobs:
           python-version: "3.12"
       - name: Verify catalog SSOT
         run: python3 scripts/sync_catalog.py --check
+      - name: Verify E2E coverage gate (strict)
+        run: python3 tests/e2e/check_coverage.py --strict
       - id: meta
         name: Resolve target plugin metadata & matrix
         run: |
@@ -149,6 +151,17 @@ jobs:
             ./scripts/build_plugin.sh --plugin "$PLUGIN" --target "$TARGET" --locked --package --out-dir release-assets ${EXTRA}
           fi
           rm -f release-assets/SHA256SUMS.txt
+          ARCHIVE_PATH="$(find release-assets -maxdepth 1 -name 'zhuye-plugin-*.tar.gz' | head -n 1)"
+          VERIFY_FLAGS=(--strict)
+          if [ "${{ matrix.cross }}" = "true" ]; then
+            VERIFY_FLAGS+=(--layout-only)
+          fi
+          python3 tests/e2e/verify_archive.py \
+            --plugin "$PLUGIN" \
+            --archive "$ARCHIVE_PATH" \
+            --target "$TARGET" \
+            --result "release-assets/e2e-result-${PLUGIN}-${TARGET}.json" \
+            "${VERIFY_FLAGS[@]}"
           ls -la release-assets/
       - uses: actions/upload-artifact@v4
         with:
@@ -171,6 +184,22 @@ jobs:
           pattern: plugin-${{ needs.resolve.outputs.plugin }}-*
           path: release-assets
           merge-multiple: true
+      - name: Verify archive E2E proof & strip proof files before upload
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "scripts")
+          from publish_batch_releases import verify_e2e_proof
+          proof = verify_e2e_proof(
+              batch_assets_dir=Path("release-assets"),
+              plugin_dir="${{ needs.resolve.outputs.plugin }}",
+              version="${{ needs.resolve.outputs.version }}",
+          )
+          print(f"Verified E2E proof: {proof}")
+          for pf in Path("release-assets").glob("e2e-result-*.json"):
+              pf.unlink()
+          PY
       - name: Merge & verify SHA256SUMS.txt
         run: |
           python3 scripts/merge_release_checksums.py \

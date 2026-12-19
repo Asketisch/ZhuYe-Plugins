@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "repo_insights": {
-      "command": "${PLUGIN_ROOT}/bin/${PLATFORM_TRIPLE}/zhuye-repo-insights-server${EXE_EXT}"
+      "command": "${PLUGIN_ROOT}/bin/zhuye-repo-insights-server"
     }
   }
 }

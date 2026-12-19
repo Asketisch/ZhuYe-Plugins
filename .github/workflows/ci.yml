@@ -28,6 +28,8 @@ jobs:
       - run: pip install pyyaml
       - name: Verify catalog SSOT parity
         run: python3 scripts/sync_catalog.py --check
+      - name: Verify E2E coverage across all releasable plugins
+        run: python3 tests/e2e/check_coverage.py --strict
       - name: Run Python unit & workflow guard tests
         run: python3 -m unittest discover -s tests -v
       - name: Dry-run packaging across all releasable plugins
@@ -63,10 +65,37 @@ jobs:
         run: cargo fmt --all -- --check
       - name: cargo clippy --workspace --all-targets
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: cargo test --workspace
-        run: cargo test --workspace --locked
+      - name: cargo test --workspace & ignore audit
+        run: |
+          set -euo pipefail
+          mkdir -p .test-results
+          cargo test --workspace --locked 2>&1 | tee .test-results/cargo-test.log
+          python3 tests/e2e/check_ignored.py --log .test-results/cargo-test.log --strict
+      - name: Build workspace plugin binaries for E2E
+        run: cargo build --workspace --bins --locked
+      - name: Run standalone E2E suite for all 36 releasable plugins
+        env:
+          GATE_STRICT: '1'
+        run: |
+          python3 tests/e2e/run.py \
+            --all \
+            --from-target-dir target/debug \
+            --jobs 4 \
+            --strict \
+            --report-dir .test-results \
+            --junit .test-results/e2e-junit.xml
       - name: Build & package kms plugin smoke archive
         run: |
           ./scripts/build_plugin.sh --plugin kms --fast --locked --package --out-dir dist-smoke
           ls -la dist-smoke/
           test -s dist-smoke/SHA256SUMS.txt
+          python3 tests/e2e/verify_archive.py --plugin kms --archive dist-smoke/zhuye-plugin-kms-*.tar.gz --strict
+      - name: Upload redacted failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-evidence
+          path: .test-results/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

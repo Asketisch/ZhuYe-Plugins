@@ -1,0 +1,53 @@
+# Free Search —— 免 API Key 多引擎聚合网页搜索插件
+name = "free-search"
+version = "0.1.0"
+description = "无需 Brave/Tavily API Key，聚合 DuckDuckGo、Bing、HackerNews、StackOverflow 与 Wikipedia 并经 RRF 去重融合排序，内置本地缓存与故障回退"
+license = "Apache-2.0"
+keywords = ["search", "free-search", "duckduckgo", "bing", "hackernews", "stackoverflow", "keyless"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "free-search-panel", slot = "extension_center", label = "免 Key 多引擎聚合搜索", description = "无 Brave Key 时自动聚合 DuckDuckGo/Bing/HN/SO/Wiki 并按 RRF 融合排序", command = "/free-search" },
+    { id = "free-search-menu", slot = "composer_menu", label = "免 Key 聚合搜索", description = "使用 DuckDuckGo/Bing/HN/SO/Wiki 检索最新技术资料", command = "/free-search" }
+]
+
+[user_config.allow_network]
+type = "boolean"
+title = "允许联网搜索"
+description = "默认 true"
+default = true
+
+[user_config.engines]
+type = "string"
+title = "启用搜索引擎列表（逗号分隔）"
+description = "可选：duckduckgo,bing,hackernews,stackoverflow,wikipedia"
+default = "duckduckgo,bing,hackernews,stackoverflow,wikipedia"
+
+[user_config.default_lang]
+type = "string"
+title = "默认语言（en / zh）"
+description = "用于 Wikipedia 等多语言源"
+default = "en"
+
+[user_config.cache_ttl_minutes]
+type = "number"
+title = "本地结果缓存 TTL（分钟）"
+description = "0 表示禁用缓存"
+default = 30
+min = 0
+max = 1440
+
+[user_config.timeout_secs]
+type = "number"
+title = "单引擎超时秒数"
+description = "范围 3..=30"
+default = 12
+min = 3
+max = 30

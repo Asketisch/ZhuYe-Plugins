@@ -1,0 +1,33 @@
+[package]
+name = "free-search"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 免 API Key 多引擎聚合网页搜索插件（DuckDuckGo / Bing / HackerNews / StackOverflow / Wikipedia + RRF 融合排序与本地缓存）"
+
+[lib]
+name = "zhuye_free_search"
+
+[[bin]]
+name = "zhuye-free-search-server"
+path = "src/bin/zhuye-free-search-server.rs"
+
+[dependencies]
+hex = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+wiremock = { workspace = true }
+
+[lints]
+workspace = true

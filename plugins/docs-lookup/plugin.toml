@@ -1,0 +1,39 @@
+# Docs Lookup —— 对标 Context7 的实时库文档与代码样例拉取插件
+name = "docs-lookup"
+version = "0.1.0"
+description = "免 Key 拉取最新库/框架文档与聚焦章节（MDN / crates.io / docs.rs / npm README / PyPI / GitHub / llms.txt），可选接入 Context7 API Key，内置本地 TTL 缓存"
+license = "Apache-2.0"
+keywords = ["docs", "context7", "mdn", "docs-rs", "llms-txt", "documentation"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "docs-lookup-panel", slot = "extension_center", label = "实时库文档查询 (Context7)", description = "编写第三方库代码前实时拉取最新版本文档与样例，减少过期 API 幻觉", command = "/docs" },
+    { id = "docs-lookup-menu", slot = "composer_menu", label = "查最新库文档", description = "按库名与主题抽取最新官方文档章节", command = "/docs" }
+]
+
+[user_config.allow_network]
+type = "boolean"
+title = "允许联网查询公开文档"
+description = "默认 true"
+default = true
+
+[user_config.context7_api_key]
+type = "string"
+title = "Context7 API Key（可选）"
+description = "留空则自动使用免 Key 源（MDN/crates.io/npm/PyPI/GitHub/llms.txt）"
+default = ""
+
+[user_config.cache_ttl_minutes]
+type = "number"
+title = "本地文档缓存 TTL（分钟）"
+description = "默认 120 分钟"
+default = 120
+min = 0
+max = 10080

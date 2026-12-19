@@ -1,0 +1,125 @@
+# Notify Bridge —— 多渠道任务完成/异常通知桥插件
+name = "notify-bridge"
+version = "0.1.0"
+description = "基于 TurnSettled Hook 与 MCP 工具的多渠道通知桥：支持飞书/企业微信/钉钉（含 HMAC 加签）、Slack、Discord、Telegram、通用 Webhook 与桌面原生通知"
+license = "Apache-2.0"
+keywords = ["notify", "im", "feishu", "wecom", "dingtalk", "slack", "discord", "telegram", "webhook"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+hooks = "./hooks/hooks.json"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "notify-bridge-panel", slot = "extension_center", label = "多渠道 IM 与桌面通知桥", description = "长任务完成或异常时自动推送至飞书/企微/钉钉/Slack/Discord/Telegram/桌面通知", command = "/notify-status" }
+]
+
+[user_config.enabled]
+type = "boolean"
+title = "启用 TurnSettled 自动通知 Hook"
+description = "回合报错或达到工具调用阈值时自动推送通知"
+default = true
+
+[user_config.desktop_notify]
+type = "boolean"
+title = "启用本地 OS 原生通知弹窗"
+description = "macOS 使用 osascript，Linux 使用 notify-send"
+default = true
+
+[user_config.feishu_webhook_url]
+type = "string"
+title = "飞书 / Lark 机器人 Webhook URL"
+description = "留空则不启用"
+default = ""
+
+[user_config.feishu_secret]
+type = "string"
+title = "飞书加签 Secret（可选）"
+description = "自动计算 HMAC-SHA256 timestamp+sign"
+default = ""
+
+[user_config.wecom_webhook_url]
+type = "string"
+title = "企业微信机器人 Webhook URL"
+description = "留空则不启用"
+default = ""
+
+[user_config.dingtalk_webhook_url]
+type = "string"
+title = "钉钉机器人 Webhook URL"
+description = "留空则不启用"
+default = ""
+
+[user_config.dingtalk_secret]
+type = "string"
+title = "钉钉加签 Secret（可选）"
+description = "自动追加 timestamp & sign 查询参数"
+default = ""
+
+[user_config.slack_webhook_url]
+type = "string"
+title = "Slack Incoming Webhook URL"
+description = "留空则不启用"
+default = ""
+
+[user_config.discord_webhook_url]
+type = "string"
+title = "Discord Incoming Webhook URL"
+description = "留空则不启用"
+default = ""
+
+[user_config.telegram_bot_token]
+type = "string"
+title = "Telegram Bot Token（可选）"
+description = "需与 telegram_chat_id 同时配置"
+default = ""
+
+[user_config.telegram_chat_id]
+type = "string"
+title = "Telegram Chat ID（可选）"
+description = "目标会话 ID"
+default = ""
+
+[user_config.generic_webhook_url]
+type = "string"
+title = "通用 JSON Webhook URL（可选）"
+description = "发送结构化 {source,ts,level,title,message}"
+default = ""
+
+[user_config.generic_bearer_token]
+type = "string"
+title = "通用 Webhook Bearer Token（可选）"
+description = "留空则不携带 Authorization 头"
+default = ""
+
+[user_config.notify_on_error]
+type = "boolean"
+title = "回合报错时始终通知"
+description = "默认 true"
+default = true
+
+[user_config.min_tool_calls]
+type = "number"
+title = "成功回合触发通知的最少工具调用数"
+description = "避免简单问答刷屏（默认 3）"
+default = 3
+min = 1
+max = 100
+
+[user_config.cooldown_secs]
+type = "number"
+title = "通知防抖冷却秒数"
+description = "0 表示不限流，上限 3600 秒"
+default = 30
+min = 0
+max = 3600
+
+[user_config.allow_private_webhooks]
+type = "boolean"
+title = "允许向内网/回环地址发送 Webhook"
+description = "默认 false（强制 SSRF 防护与 DNS 校验）"
+default = false

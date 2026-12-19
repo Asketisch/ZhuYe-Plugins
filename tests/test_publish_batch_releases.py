@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -17,7 +18,15 @@ import publish_batch_releases  # noqa: E402
 import resolve_release_matrix  # noqa: E402
 
 
-def _write_fake_plugin_assets(root_dir: Path, plugin_dir: str, manifest_name: str, version: str) -> None:
+def _write_fake_plugin_assets(
+    root_dir: Path,
+    plugin_dir: str,
+    manifest_name: str,
+    version: str,
+    *,
+    e2e_status: str | None = "PASS",
+    e2e_verify_mode: str = "full",
+) -> None:
     resolved = resolve_release_matrix.resolve_plugin_release(plugin=plugin_dir)
     dest = root_dir / plugin_dir
     dest.mkdir(parents=True, exist_ok=True)
@@ -31,6 +40,15 @@ def _write_fake_plugin_assets(root_dir: Path, plugin_dir: str, manifest_name: st
             archive.write_bytes(f"archive:{name}".encode("utf-8"))
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
             (dest / f"{name}.sha256").write_text(f"{digest}  {name}\n", encoding="utf-8")
+    if e2e_status is not None:
+        proof = {
+            "plugin": plugin_dir,
+            "version": version,
+            "mode": "archive",
+            "verify_mode": e2e_verify_mode,
+            "status": e2e_status,
+        }
+        (dest / f"e2e-result-{plugin_dir}-any.json").write_text(json.dumps(proof), encoding="utf-8")
 
 
 class PublishBatchReleasesTest(unittest.TestCase):
@@ -91,7 +109,31 @@ class PublishBatchReleasesTest(unittest.TestCase):
             self.assertIn("--latest=false", create_cmd)
             self.assertIn("--target", create_cmd)
             self.assertIn("abc1234", create_cmd)
+            # Proof JSON must NOT be uploaded to public GitHub Releases
+            self.assertFalse(any("e2e-result-" in arg for arg in create_cmd))
             self.assertTrue((stage_dir / "plugin-demo" / "SHA256SUMS.txt").is_file())
+
+    def test_publish_refuses_missing_failed_or_layout_only_e2e_proof(self) -> None:
+        for status, vmode in ((None, "full"), ("FAIL", "full"), ("PASS", "layout-only")):
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                batch_dir = tmp_path / "batch"
+                _write_fake_plugin_assets(
+                    batch_dir,
+                    "plugin-demo",
+                    "demo",
+                    "0.1.0",
+                    e2e_status=status,
+                    e2e_verify_mode=vmode,
+                )
+                with self.assertRaises(ValueError):
+                    publish_batch_releases.publish_single_plugin(
+                        entry={"dir": "plugin-demo", "manifest_name": "demo", "version": "0.1.0", "tag": "plugin-demo-v0.1.0"},
+                        batch_assets_dir=batch_dir,
+                        stage_dir=tmp_path / "stage",
+                        target_sha="abc1234",
+                        dry_run=True,
+                    )
 
     def test_publish_batch_isolates_failures_so_remaining_plugins_publish(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

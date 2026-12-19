@@ -1,0 +1,6 @@
+{
+  "error-procedures": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-error-procedures-server",
+    "timeout_secs": 30
+  }
+}

@@ -806,6 +806,465 @@
       ]
     },
     {
+      "dir": "error-procedures",
+      "name": "error-procedures",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "按工具报错按需注入的零常驻开销排障经验卡（20 张内置卡 + PostToolUseFailure Hook）",
+      "short_en": "Zero-overhead error procedure cards injected on PostToolUseFailure (20 built-ins + custom)",
+      "summary_zh": "平时零 Token 占用，仅在 `PostToolUseFailure` 或 `bash` 报错时单行注入匹配的排障经验卡（内置 20 张高频卡 + 项目/全局 Markdown 卡库与自进化 MCP，支持 CLI 与 Desktop）",
+      "summary_en": "Injects concise one-line recovery hints only when tools fail (20 built-in cards + project/global Markdown cards with upvote feedback; CLI & Desktop)",
+      "release_tag": "error-procedures-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-error-procedures-server",
+        "zhuye-proc-hook"
+      ],
+      "assets": [
+        "zhuye-plugin-error-procedures-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-error-procedures-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-error-procedures-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-error-procedures-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-error-procedures-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-error-procedures-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-error-procedures-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-error-procedures-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "session-scope",
+      "name": "session-scope",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "会话级工作区边界隔离与只读目录保护 PreToolUse 守卫（支持 .zhuye/scope.json）",
+      "short_en": "Per-session workspace boundary & read-only directory PreToolUse guard (.zhuye/scope.json)",
+      "summary_zh": "强制锁定会话读写范围于当前工作区及显式白名单目录，保护 vendor/third_party/只读 submodule 免被误改，并记录越界审计日志（支持 CLI 与 Desktop）",
+      "summary_en": "Locks session file access to workspace + allowlists, protects read-only globs (vendor/submodules), and audits blocked escapes (CLI & Desktop)",
+      "release_tag": "session-scope-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-session-scope-server",
+        "zhuye-scope-hook"
+      ],
+      "assets": [
+        "zhuye-plugin-session-scope-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-session-scope-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-session-scope-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-session-scope-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-session-scope-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-session-scope-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-session-scope-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-session-scope-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "code-graph",
+      "name": "code-graph",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "持久化 SQLite 增量代码知识图谱（调用图、BFS 爆炸半径、最短调用链与孤立符号）",
+      "short_en": "Persistent SQLite incremental code graph (callers/callees, BFS blast radius, path trace)",
+      "summary_zh": "按 SHA-256 增量索引 Rust/TS/JS/Python/Go 调用图至本地 SQLite，单次查询返回定义/callers/callees、BFS 修改影响面、最短调用链及核心枢纽/疑似未引用符号（支持 CLI 与 Desktop）",
+      "summary_en": "SHA-256 incremental SQLite call graph for Rust/TS/JS/Python/Go enabling one-shot symbol lookup, BFS blast-radius analysis, shortest call paths & hotspot discovery (CLI & Desktop)",
+      "release_tag": "code-graph-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-code-graph-server"
+      ],
+      "assets": [
+        "zhuye-plugin-code-graph-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-code-graph-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-code-graph-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-code-graph-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-code-graph-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-code-graph-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-code-graph-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-code-graph-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "notify-bridge",
+      "name": "notify-bridge",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "多渠道 IM/Webhook/桌面通知桥（飞书/企微/钉钉/Slack/Discord/Telegram + TurnSettled）",
+      "short_en": "Multi-channel notification bridge (Feishu/WeCom/DingTalk/Slack/Discord/Telegram + OS popup)",
+      "summary_zh": "回合报错或完成多步长任务时（TurnSettled Hook + 冷却防抖），通过 SSRF 防护+DNS 钉定的 Webhook（含飞书/钉钉 HMAC 加签）或桌面原生弹窗推送脱敏通知（支持 CLI 与 Desktop）",
+      "summary_en": "SSRF-guarded, DNS-pinned outbound notifications on TurnSettled or MCP call across Feishu/WeCom/DingTalk (HMAC), Slack, Discord, Telegram, generic webhooks & OS popups (CLI & Desktop)",
+      "release_tag": "notify-bridge-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-notify-bridge-server",
+        "zhuye-notify-hook"
+      ],
+      "assets": [
+        "zhuye-plugin-notify-bridge-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-notify-bridge-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-notify-bridge-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-notify-bridge-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-notify-bridge-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-notify-bridge-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-notify-bridge-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-notify-bridge-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "config-vault",
+      "name": "config-vault",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "$ZHUYE_HOME 配置快照/回滚保存点、脱敏 Diff、便携脱敏导出包与健康体检医生",
+      "short_en": "Config snapshots, redacted diffs, savepoint restore, portable redacted export & doctor",
+      "summary_zh": "为 `$ZHUYE_HOME` 核心配置创建 SHA-256 快照与回滚保存点（默认受 allow_restore 门控），支持自动脱敏导出迁移包及 TOML/JSON 语法、权限与失效软链体检（支持 CLI 与 Desktop）",
+      "summary_en": "SHA-256 timestamped config snapshots, redacted line diffs, savepoint-guarded restores, secret-redacted export bundles & `$ZHUYE_HOME` health doctor (CLI & Desktop)",
+      "release_tag": "config-vault-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-config-vault-server"
+      ],
+      "assets": [
+        "zhuye-plugin-config-vault-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-config-vault-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-config-vault-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-config-vault-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-config-vault-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-config-vault-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-config-vault-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-config-vault-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "paper-cite",
+      "name": "paper-cite",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "Reading Inbox 文献收件箱、BibTeX 校验、APA/IEEE/MLA/GB-T-7714 引用与 DOI 查询",
+      "short_en": "Reading inbox, BibTeX validator, APA/IEEE/MLA/GB-T-7714 formatter & CrossRef DOI lookup",
+      "summary_zh": "纯 Rust 去重文献收件箱（标签/评分/笔记）、BibTeX 语法/缺字段/重复 key 校验与导入、APA/IEEE/MLA/GB/T 7714 格式化、免 Key CrossRef DOI 解析与综述矩阵导出（支持 CLI 与 Desktop）",
+      "summary_en": "Deduplicated reading inbox, BibTeX syntax/field validator & importer, APA/IEEE/MLA/GB/T 7714 formatter, keyless CrossRef DOI lookup & Markdown review matrix export (CLI & Desktop)",
+      "release_tag": "paper-cite-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-paper-cite-server"
+      ],
+      "assets": [
+        "zhuye-plugin-paper-cite-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-paper-cite-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-paper-cite-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-paper-cite-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-paper-cite-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-paper-cite-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-paper-cite-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-paper-cite-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "free-search",
+      "name": "free-search",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "免 API Key 多引擎聚合网页搜索（DuckDuckGo/Bing/HN/SO/Wiki + RRF 融合排序）",
+      "short_en": "Keyless multi-engine meta search (DuckDuckGo/Bing/HN/SO/Wiki + RRF ranking)",
+      "summary_zh": "无需 Brave/Tavily API Key，并发聚合 DuckDuckGo、Bing、HackerNews、StackOverflow 与 Wikipedia 并经 RRF（k=60）去重融合排序，内置本地 TTL 缓存与单引擎故障回退（支持 CLI 与 Desktop）",
+      "summary_en": "Keyless concurrent search across DuckDuckGo, Bing, HackerNews, StackOverflow & Wikipedia with RRF (k=60) deduplication/ranking, local TTL cache & graceful fallback (CLI & Desktop)",
+      "release_tag": "free-search-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-free-search-server"
+      ],
+      "assets": [
+        "zhuye-plugin-free-search-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-free-search-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-free-search-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-free-search-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-free-search-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-free-search-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-free-search-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-free-search-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "docs-lookup",
+      "name": "docs-lookup",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "对标 Context7 的实时库文档与代码样例拉取（MDN/docs.rs/npm/PyPI/GitHub/llms.txt）",
+      "short_en": "Context7-style live library docs & topic extraction (MDN/docs.rs/npm/PyPI/llms.txt)",
+      "summary_zh": "免 Key 实时拉取 MDN、crates.io/docs.rs、npm、PyPI、GitHub README 与 SSRF 防护的 `/llms.txt` 并按主题提取相关章节（支持可选 Context7 API Key 与本地 TTL 缓存；CLI 与 Desktop）",
+      "summary_en": "Keyless live docs lookup across MDN, crates.io/docs.rs, npm, PyPI, GitHub README & SSRF-guarded `/llms.txt` with topic filtering, optional Context7 API key & TTL cache (CLI & Desktop)",
+      "release_tag": "docs-lookup-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-docs-lookup-server"
+      ],
+      "assets": [
+        "zhuye-plugin-docs-lookup-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-docs-lookup-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-docs-lookup-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-docs-lookup-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-docs-lookup-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-docs-lookup-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-docs-lookup-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-docs-lookup-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "patch-apply",
+      "name": "patch-apply",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "全有或全无原子多文件 Unified Diff 补丁引擎（模糊行号匹配与 .bak 备份）",
+      "short_en": "All-or-nothing atomic multi-file unified diff engine with fuzzy match & .bak backups",
+      "summary_zh": "对多文件 unified diff 先做全量内存预检与模糊上下文偏移匹配，任一 hunk 冲突即全盘回滚不落盘，支持祖先路径防逃逸、allow_delete 安全门与 `.bak` 备份（支持 CLI 与 Desktop）",
+      "summary_en": "Atomic multi-file unified diff applier with in-memory preflight, fuzzy line-offset matching, all-or-nothing rollback on conflict, workspace confinement, `allow_delete` gate & `.bak` backups (CLI & Desktop)",
+      "release_tag": "patch-apply-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-patch-apply-server"
+      ],
+      "assets": [
+        "zhuye-plugin-patch-apply-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-patch-apply-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-patch-apply-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-patch-apply-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-patch-apply-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-patch-apply-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-patch-apply-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-patch-apply-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "task-board",
+      "name": "task-board",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "项目级持久化 Kanban 任务看板（六列流转、依赖阻塞校验、WIP 限制与 HTML 导出）",
+      "short_en": "Persistent project Kanban task board (6 columns, dependency gating, WIP & HTML export)",
+      "summary_zh": "在 `.zhuye/board/` 跨会话持久化管理 backlog/todo/in_progress/review/done/blocked 六列看板，支持前置依赖阻塞检查、WIP 提醒、就绪队列与离线 HTML/Markdown 导出（支持 CLI 与 Desktop）",
+      "summary_en": "Cross-session `.zhuye/board/` six-column Kanban board with dependency blocker checks, WIP warnings, ready queue & self-contained HTML/Markdown export (CLI & Desktop)",
+      "release_tag": "task-board-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-task-board-server"
+      ],
+      "assets": [
+        "zhuye-plugin-task-board-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-task-board-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-task-board-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-task-board-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-task-board-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-task-board-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-task-board-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-task-board-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "repo-pack",
+      "name": "repo-pack",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "对标 Repomix 的仓库上下文打包器（Token 估算、密钥脱敏、XML/MD/JSON 分片）",
+      "short_en": "Repomix-style repository packer (token estimate, secret masking, XML/MD/JSON pages)",
+      "summary_zh": "快速扫描目录树并估算文件 Token 分布，跳过二进制与构建产物，自动脱敏疑似明文密钥，支持空行/注释压缩与按 Token 预算分页导出 XML/Markdown/JSON（支持 CLI 与 Desktop）",
+      "summary_en": "Scans repository trees and token budgets while skipping binaries/artifacts, masking suspected secrets, optionally compressing blanks/comments & paginating XML/Markdown/JSON bundles (CLI & Desktop)",
+      "release_tag": "repo-pack-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-repo-pack-server"
+      ],
+      "assets": [
+        "zhuye-plugin-repo-pack-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-repo-pack-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-repo-pack-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-repo-pack-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-repo-pack-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-repo-pack-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-repo-pack-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-repo-pack-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "think-graph",
+      "name": "think-graph",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "对标 Sequential Thinking 的结构化推理图谱（分支、审计修订链与 Mermaid）",
+      "short_en": "Sequential-thinking reasoning graph (branches, revision lineage & Mermaid export)",
+      "summary_zh": "持久化保存分步推导、假设与证据、置信度、备选分支及保留 `revises_id` 谱系的修订节点，支持导出 Markdown 树、Mermaid flowchart 与紧凑收敛摘要（支持 CLI 与 Desktop）",
+      "summary_en": "Persists multi-step reasoning, hypotheses/evidence, confidence scores, alternative branches & `revises_id` audit lineage with Markdown, Mermaid flowchart & summary exports (CLI & Desktop)",
+      "release_tag": "think-graph-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-think-graph-server"
+      ],
+      "assets": [
+        "zhuye-plugin-think-graph-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-think-graph-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-think-graph-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-think-graph-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-think-graph-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-think-graph-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-think-graph-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-think-graph-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
       "dir": "browser",
       "name": "browser",
       "version": "0.2.0",

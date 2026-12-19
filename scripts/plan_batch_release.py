@@ -58,6 +58,12 @@ def catalog_releasable_plugins(root_dir: Path = ROOT) -> list[dict]:
         if entry.get("kind") not in RELEASABLE_KINDS:
             continue
         plugin = entry["dir"]
+        e2e_script = str(entry.get("e2e_script", "")).strip()
+        e2e_tier = str(entry.get("e2e_tier", "")).strip()
+        if not e2e_script or not (root_dir / e2e_script).is_file():
+            raise ValueError(
+                f"plugin {plugin!r} lacks a valid e2e_script ({e2e_script!r}); refusing batch release plan"
+            )
         manifest = tomllib.loads((root_dir / "plugins" / plugin / "plugin.toml").read_text(encoding="utf-8"))
         entries.append(
             {
@@ -66,6 +72,8 @@ def catalog_releasable_plugins(root_dir: Path = ROOT) -> list[dict]:
                 "version": manifest["version"],
                 "tag": f"{plugin}-v{manifest['version']}",
                 "targets": list(entry.get("targets", [])),
+                "e2e_script": e2e_script,
+                "e2e_tier": e2e_tier,
             }
         )
     return entries
@@ -127,6 +135,7 @@ def plan_batch_release(
                         "dir": entry["dir"],
                         "target": triple,
                         "extra_args": _resolve_extra_args(entry["dir"], triple),
+                        "verify_mode": "layout-only" if TARGET_RUNNER_MAP[triple]["cross"] else "full",
                     },
                 )
             )

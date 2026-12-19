@@ -80,6 +80,13 @@ def resolve_plugin_release(
     if entry.get("kind") not in RELEASABLE_KINDS:
         raise ValueError(f"plugin {plugin!r} has kind={entry.get('kind')!r} and cannot be released")
 
+    e2e_script = str(entry.get("e2e_script", "")).strip()
+    e2e_tier = str(entry.get("e2e_tier", "")).strip()
+    if not e2e_script or not (root_dir / e2e_script).is_file():
+        raise ValueError(
+            f"plugin {plugin!r} lacks a valid e2e_script ({e2e_script!r}); refusing release"
+        )
+
     manifest = tomllib.loads((root_dir / "plugins" / plugin / "plugin.toml").read_text(encoding="utf-8"))
     version = manifest["version"]
     if tag_ver and tag_ver != version:
@@ -92,12 +99,14 @@ def resolve_plugin_release(
             raise ValueError(f"unsupported target triple {triple!r} in catalog.toml")
         os_runner = spec.get("os_computer_use", spec["os"]) if plugin == "computer-use" else spec["os"]
         extra_args = spec["md_args"] if plugin == "memory-distill" else ""
+        verify_mode = "full" if triple in ("aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc", "any") else "layout-only"
         matrix.append(
             {
                 "target": triple,
                 "os": os_runner,
                 "cross": spec["cross"],
                 "extra_args": extra_args,
+                "verify_mode": verify_mode,
             }
         )
 
@@ -108,6 +117,8 @@ def resolve_plugin_release(
         "tag": f"{plugin}-v{version}",
         "kind": entry["kind"],
         "hosts": entry["hosts"],
+        "e2e_script": e2e_script,
+        "e2e_tier": e2e_tier,
         "matrix": matrix,
     }
 
@@ -127,6 +138,8 @@ def main() -> int:
             f.write(f"version={resolved['version']}\n")
             f.write(f"tag={resolved['tag']}\n")
             f.write(f"kind={resolved['kind']}\n")
+            f.write(f"e2e_script={resolved['e2e_script']}\n")
+            f.write(f"e2e_tier={resolved['e2e_tier']}\n")
             f.write(f"matrix={json.dumps(resolved['matrix'])}\n")
     else:
         print(json.dumps(resolved, indent=2))

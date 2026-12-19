@@ -1,0 +1,6 @@
+{
+  "config-vault": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-config-vault-server",
+    "timeout_secs": 30
+  }
+}

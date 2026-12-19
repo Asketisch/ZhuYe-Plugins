@@ -1,0 +1,45 @@
+# Error Procedures —— 按工具报错按需注入的零常驻开销经验卡记忆插件
+name = "error-procedures"
+version = "0.1.0"
+description = "平时零上下文占用，仅在 PostToolUseFailure 或 bash 报错时单行注入匹配的排障经验卡（内置 20 张高频卡 + 项目/全局 Markdown 卡库与自进化 MCP）"
+license = "Apache-2.0"
+keywords = ["procedures", "memory", "errors", "debugging", "hook", "self-healing"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+hooks = "./hooks/hooks.json"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "error-procedures-panel", slot = "extension_center", label = "报错经验卡与自愈库", description = "平时零 Token 占用，仅在工具失败时按需注入 1 行排障经验卡", command = "/procedures" }
+]
+
+[user_config.enabled]
+type = "boolean"
+title = "启用报错按需注入 Hook"
+description = "开启后在工具失败时自动匹配经验卡并注入极简提示"
+default = true
+
+[user_config.include_builtins]
+type = "boolean"
+title = "加载 20 张内置高频排障卡"
+description = "覆盖 Rust/Cargo/Git/npm/Python/Docker/SQLite/TLS/macOS 常见故障"
+default = true
+
+[user_config.max_hints_per_error]
+type = "number"
+title = "单次报错最多注入卡片数"
+description = "保持极低噪声（1..=5）"
+default = 2
+min = 1
+max = 5
+
+[user_config.allow_writes]
+type = "boolean"
+title = "允许新增/更新/删除经验卡"
+description = "控制 proc_add / proc_record_feedback / proc_delete 写盘权限"
+default = true

@@ -1,0 +1,32 @@
+# Code Graph —— 持久化 SQLite 增量代码知识图谱插件
+name = "code-graph"
+version = "0.1.0"
+description = "基于 SQLite 的增量多语言代码知识图谱（符号定义/调用方/被调用方、BFS 爆炸半径影响分析、最短调用路径追踪与枢纽/孤立符号识别）"
+license = "Apache-2.0"
+keywords = ["code-graph", "callgraph", "impact", "blast-radius", "sqlite", "refactoring"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "code-graph-panel", slot = "extension_center", label = "代码调用图谱与影响面", description = "持久化索引调用关系图，重构前一键评估爆炸半径与最短调用链", command = "/code-graph" }
+]
+
+[user_config.exclude_globs]
+type = "string"
+title = "扫描排除 Glob（逗号分隔）"
+description = "忽略构建产物与依赖目录"
+default = "target/**,node_modules/**,.git/**,dist/**,build/**,.venv/**,__pycache__/**"
+
+[user_config.max_files]
+type = "number"
+title = "单次索引最大源文件数"
+description = "范围 50..=20000"
+default = 3000
+min = 50
+max = 20000

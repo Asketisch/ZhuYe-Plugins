@@ -1,0 +1,6 @@
+{
+  "session-scope": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-session-scope-server",
+    "timeout_secs": 30
+  }
+}

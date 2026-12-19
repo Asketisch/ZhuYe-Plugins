@@ -34,6 +34,8 @@ binaries = ["zhuye-kms-server"]
 release_tag = "kms-v0.1.0"
 standalone_tag_prefix = "kms-v"
 build_script = "scripts/build_kms_plugin.sh"
+e2e_script = "tests/e2e/plugins/kms.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -59,6 +61,8 @@ binaries = ["zhuye-shell-server"]
 release_tag = "shell-v0.1.0"
 standalone_tag_prefix = "shell-v"
 build_script = "scripts/build_shell_plugin.sh"
+e2e_script = "tests/e2e/plugins/shell.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -84,6 +88,8 @@ binaries = ["zhuye-git-tools-server", "zhuye-cp-hook"]
 release_tag = "git-tools-v0.1.0"
 standalone_tag_prefix = "git-tools-v"
 build_script = "scripts/build_git_tools_plugin.sh"
+e2e_script = "tests/e2e/plugins/git-tools.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -110,6 +116,8 @@ binaries = ["zhuye-computer-use-server"]
 release_tag = "computer-use-v0.1.0"
 standalone_tag_prefix = "computer-use-v"
 build_script = "scripts/build_computer_use_plugin.sh"
+e2e_script = "tests/e2e/plugins/computer-use.py"
+e2e_tier = "optional-gui"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -135,6 +143,8 @@ binaries = ["zhuye-memory-distill-server", "zhuye-memory-distill-hook"]
 release_tag = "memory-distill-v0.1.0"
 standalone_tag_prefix = "memory-distill-v"
 build_script = "scripts/build_memory_distill_plugin.sh"
+e2e_script = "tests/e2e/plugins/memory-distill.py"
+e2e_tier = "optional-model"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -159,6 +169,8 @@ binaries = ["zhuye-code-search-server"]
 release_tag = "code-search-v0.1.0"
 standalone_tag_prefix = "code-search-v"
 build_script = "scripts/build_code_search_plugin.sh"
+e2e_script = "tests/e2e/plugins/code-search.py"
+e2e_tier = "loopback"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -184,6 +196,8 @@ binaries = ["zhuye-data-workbench-server"]
 release_tag = "data-workbench-v0.1.0"
 standalone_tag_prefix = "data-workbench-v"
 build_script = "scripts/build_data_workbench_plugin.sh"
+e2e_script = "tests/e2e/plugins/data-workbench.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -209,6 +223,8 @@ binaries = ["zhuye-api-client-server"]
 release_tag = "api-client-v0.1.0"
 standalone_tag_prefix = "api-client-v"
 build_script = "scripts/build_api_client_plugin.sh"
+e2e_script = "tests/e2e/plugins/api-client.py"
+e2e_tier = "loopback"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -234,6 +250,8 @@ binaries = ["zhuye-doc-studio-server"]
 release_tag = "doc-studio-v0.1.0"
 standalone_tag_prefix = "doc-studio-v"
 build_script = "scripts/build_doc_studio_plugin.sh"
+e2e_script = "tests/e2e/plugins/doc-studio.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -259,6 +277,8 @@ binaries = ["zhuye-diagram-studio-server"]
 release_tag = "diagram-studio-v0.1.0"
 standalone_tag_prefix = "diagram-studio-v"
 build_script = "scripts/build_diagram_studio_plugin.sh"
+e2e_script = "tests/e2e/plugins/diagram-studio.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -284,6 +304,8 @@ binaries = ["zhuye-security-guard-server", "zhuye-sec-hook"]
 release_tag = "security-guard-v0.1.0"
 standalone_tag_prefix = "security-guard-v"
 build_script = "scripts/build_security_guard_plugin.sh"
+e2e_script = "tests/e2e/plugins/security-guard.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -309,6 +331,8 @@ binaries = ["zhuye-infra-ops-server"]
 release_tag = "infra-ops-v0.1.0"
 standalone_tag_prefix = "infra-ops-v"
 build_script = "scripts/build_infra_ops_plugin.sh"
+e2e_script = "tests/e2e/plugins/infra-ops.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -334,6 +358,8 @@ binaries = ["zhuye-repo-insights-server"]
 release_tag = "repo-insights-v0.1.0"
 standalone_tag_prefix = "repo-insights-v"
 build_script = "scripts/build_repo_insights_plugin.sh"
+e2e_script = "tests/e2e/plugins/repo-insights.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -359,6 +385,8 @@ binaries = ["zhuye-session-insights-server"]
 release_tag = "session-insights-v0.1.0"
 standalone_tag_prefix = "session-insights-v"
 build_script = "scripts/build_session_insights_plugin.sh"
+e2e_script = "tests/e2e/plugins/session-insights.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -384,6 +412,8 @@ binaries = ["zhuye-forge-ops-server"]
 release_tag = "forge-ops-v0.1.0"
 standalone_tag_prefix = "forge-ops-v"
 build_script = "scripts/build_forge_ops_plugin.sh"
+e2e_script = "tests/e2e/plugins/forge-ops.py"
+e2e_tier = "loopback"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -409,6 +439,8 @@ binaries = ["zhuye-qa-bench-server"]
 release_tag = "qa-bench-v0.1.0"
 standalone_tag_prefix = "qa-bench-v"
 build_script = "scripts/build_qa_bench_plugin.sh"
+e2e_script = "tests/e2e/plugins/qa-bench.py"
+e2e_tier = "loopback"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -434,6 +466,8 @@ binaries = ["zhuye-safety-net-server", "zhuye-safety-hook"]
 release_tag = "safety-net-v0.1.0"
 standalone_tag_prefix = "safety-net-v"
 build_script = "scripts/build_safety_net_plugin.sh"
+e2e_script = "tests/e2e/plugins/safety-net.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -459,6 +493,8 @@ binaries = ["zhuye-output-compactor-server", "zhuye-compact-hook"]
 release_tag = "output-compactor-v0.1.0"
 standalone_tag_prefix = "output-compactor-v"
 build_script = "scripts/build_output_compactor_plugin.sh"
+e2e_script = "tests/e2e/plugins/output-compactor.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -484,6 +520,8 @@ binaries = ["zhuye-openwiki-server"]
 release_tag = "openwiki-v0.1.0"
 standalone_tag_prefix = "openwiki-v"
 build_script = "scripts/build_openwiki_plugin.sh"
+e2e_script = "tests/e2e/plugins/openwiki.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -509,6 +547,8 @@ binaries = ["zhuye-spec-review-server"]
 release_tag = "spec-review-v0.1.0"
 standalone_tag_prefix = "spec-review-v"
 build_script = "scripts/build_spec_review_plugin.sh"
+e2e_script = "tests/e2e/plugins/spec-review.py"
+e2e_tier = "offline"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -534,6 +574,8 @@ binaries = ["zhuye-web-research-server"]
 release_tag = "web-research-v0.1.0"
 standalone_tag_prefix = "web-research-v"
 build_script = "scripts/build_web_research_plugin.sh"
+e2e_script = "tests/e2e/plugins/web-research.py"
+e2e_tier = "optional-net"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -549,6 +591,330 @@ short_en = "Keyless web research (clean MD/RSS/YouTube/arXiv/packages/PDF) & off
 summary_zh = "SSRF 防护+DNS 钉定+本地缓存的网页正文提取、RSS/Atom/Sitemap/llms.txt 解析、YouTube 字幕提取、arXiv/Wikipedia/crates/npm/PyPI/GitHub 查询、PDF 检查及 18 篇离线现代 Web 标准指南（支持 CLI 与 Desktop）"
 summary_en = "SSRF-guarded cached web article extraction, RSS/Atom/Sitemap/llms.txt parsing, YouTube captions, arXiv/Wikipedia/registry lookups, local PDF inspection & 18 offline modern web guides (CLI & Desktop)"
 
+[[plugins]]
+dir = "error-procedures"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/error-procedures"
+cargo_pkg = "error-procedures"
+binaries = ["zhuye-error-procedures-server", "zhuye-proc-hook"]
+release_tag = "error-procedures-v0.1.0"
+standalone_tag_prefix = "error-procedures-v"
+build_script = "scripts/build_error_procedures_plugin.sh"
+e2e_script = "tests/e2e/plugins/error-procedures.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "按工具报错按需注入的零常驻开销排障经验卡（20 张内置卡 + PostToolUseFailure Hook）"
+short_en = "Zero-overhead error procedure cards injected on PostToolUseFailure (20 built-ins + custom)"
+summary_zh = "平时零 Token 占用，仅在 `PostToolUseFailure` 或 `bash` 报错时单行注入匹配的排障经验卡（内置 20 张高频卡 + 项目/全局 Markdown 卡库与自进化 MCP，支持 CLI 与 Desktop）"
+summary_en = "Injects concise one-line recovery hints only when tools fail (20 built-in cards + project/global Markdown cards with upvote feedback; CLI & Desktop)"
+
+[[plugins]]
+dir = "session-scope"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/session-scope"
+cargo_pkg = "session-scope"
+binaries = ["zhuye-session-scope-server", "zhuye-scope-hook"]
+release_tag = "session-scope-v0.1.0"
+standalone_tag_prefix = "session-scope-v"
+build_script = "scripts/build_session_scope_plugin.sh"
+e2e_script = "tests/e2e/plugins/session-scope.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "会话级工作区边界隔离与只读目录保护 PreToolUse 守卫（支持 .zhuye/scope.json）"
+short_en = "Per-session workspace boundary & read-only directory PreToolUse guard (.zhuye/scope.json)"
+summary_zh = "强制锁定会话读写范围于当前工作区及显式白名单目录，保护 vendor/third_party/只读 submodule 免被误改，并记录越界审计日志（支持 CLI 与 Desktop）"
+summary_en = "Locks session file access to workspace + allowlists, protects read-only globs (vendor/submodules), and audits blocked escapes (CLI & Desktop)"
+
+[[plugins]]
+dir = "code-graph"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/code-graph"
+cargo_pkg = "code-graph"
+binaries = ["zhuye-code-graph-server"]
+release_tag = "code-graph-v0.1.0"
+standalone_tag_prefix = "code-graph-v"
+build_script = "scripts/build_code_graph_plugin.sh"
+e2e_script = "tests/e2e/plugins/code-graph.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "持久化 SQLite 增量代码知识图谱（调用图、BFS 爆炸半径、最短调用链与孤立符号）"
+short_en = "Persistent SQLite incremental code graph (callers/callees, BFS blast radius, path trace)"
+summary_zh = "按 SHA-256 增量索引 Rust/TS/JS/Python/Go 调用图至本地 SQLite，单次查询返回定义/callers/callees、BFS 修改影响面、最短调用链及核心枢纽/疑似未引用符号（支持 CLI 与 Desktop）"
+summary_en = "SHA-256 incremental SQLite call graph for Rust/TS/JS/Python/Go enabling one-shot symbol lookup, BFS blast-radius analysis, shortest call paths & hotspot discovery (CLI & Desktop)"
+
+[[plugins]]
+dir = "notify-bridge"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/notify-bridge"
+cargo_pkg = "notify-bridge"
+binaries = ["zhuye-notify-bridge-server", "zhuye-notify-hook"]
+release_tag = "notify-bridge-v0.1.0"
+standalone_tag_prefix = "notify-bridge-v"
+build_script = "scripts/build_notify_bridge_plugin.sh"
+e2e_script = "tests/e2e/plugins/notify-bridge.py"
+e2e_tier = "loopback"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "多渠道 IM/Webhook/桌面通知桥（飞书/企微/钉钉/Slack/Discord/Telegram + TurnSettled）"
+short_en = "Multi-channel notification bridge (Feishu/WeCom/DingTalk/Slack/Discord/Telegram + OS popup)"
+summary_zh = "回合报错或完成多步长任务时（TurnSettled Hook + 冷却防抖），通过 SSRF 防护+DNS 钉定的 Webhook（含飞书/钉钉 HMAC 加签）或桌面原生弹窗推送脱敏通知（支持 CLI 与 Desktop）"
+summary_en = "SSRF-guarded, DNS-pinned outbound notifications on TurnSettled or MCP call across Feishu/WeCom/DingTalk (HMAC), Slack, Discord, Telegram, generic webhooks & OS popups (CLI & Desktop)"
+
+[[plugins]]
+dir = "config-vault"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/config-vault"
+cargo_pkg = "config-vault"
+binaries = ["zhuye-config-vault-server"]
+release_tag = "config-vault-v0.1.0"
+standalone_tag_prefix = "config-vault-v"
+build_script = "scripts/build_config_vault_plugin.sh"
+e2e_script = "tests/e2e/plugins/config-vault.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "$ZHUYE_HOME 配置快照/回滚保存点、脱敏 Diff、便携脱敏导出包与健康体检医生"
+short_en = "Config snapshots, redacted diffs, savepoint restore, portable redacted export & doctor"
+summary_zh = "为 `$ZHUYE_HOME` 核心配置创建 SHA-256 快照与回滚保存点（默认受 allow_restore 门控），支持自动脱敏导出迁移包及 TOML/JSON 语法、权限与失效软链体检（支持 CLI 与 Desktop）"
+summary_en = "SHA-256 timestamped config snapshots, redacted line diffs, savepoint-guarded restores, secret-redacted export bundles & `$ZHUYE_HOME` health doctor (CLI & Desktop)"
+
+[[plugins]]
+dir = "paper-cite"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/paper-cite"
+cargo_pkg = "paper-cite"
+binaries = ["zhuye-paper-cite-server"]
+release_tag = "paper-cite-v0.1.0"
+standalone_tag_prefix = "paper-cite-v"
+build_script = "scripts/build_paper_cite_plugin.sh"
+e2e_script = "tests/e2e/plugins/paper-cite.py"
+e2e_tier = "optional-net"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "Reading Inbox 文献收件箱、BibTeX 校验、APA/IEEE/MLA/GB-T-7714 引用与 DOI 查询"
+short_en = "Reading inbox, BibTeX validator, APA/IEEE/MLA/GB-T-7714 formatter & CrossRef DOI lookup"
+summary_zh = "纯 Rust 去重文献收件箱（标签/评分/笔记）、BibTeX 语法/缺字段/重复 key 校验与导入、APA/IEEE/MLA/GB/T 7714 格式化、免 Key CrossRef DOI 解析与综述矩阵导出（支持 CLI 与 Desktop）"
+summary_en = "Deduplicated reading inbox, BibTeX syntax/field validator & importer, APA/IEEE/MLA/GB/T 7714 formatter, keyless CrossRef DOI lookup & Markdown review matrix export (CLI & Desktop)"
+
+[[plugins]]
+dir = "free-search"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/free-search"
+cargo_pkg = "free-search"
+binaries = ["zhuye-free-search-server"]
+release_tag = "free-search-v0.1.0"
+standalone_tag_prefix = "free-search-v"
+build_script = "scripts/build_free_search_plugin.sh"
+e2e_script = "tests/e2e/plugins/free-search.py"
+e2e_tier = "optional-net"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "免 API Key 多引擎聚合网页搜索（DuckDuckGo/Bing/HN/SO/Wiki + RRF 融合排序）"
+short_en = "Keyless multi-engine meta search (DuckDuckGo/Bing/HN/SO/Wiki + RRF ranking)"
+summary_zh = "无需 Brave/Tavily API Key，并发聚合 DuckDuckGo、Bing、HackerNews、StackOverflow 与 Wikipedia 并经 RRF（k=60）去重融合排序，内置本地 TTL 缓存与单引擎故障回退（支持 CLI 与 Desktop）"
+summary_en = "Keyless concurrent search across DuckDuckGo, Bing, HackerNews, StackOverflow & Wikipedia with RRF (k=60) deduplication/ranking, local TTL cache & graceful fallback (CLI & Desktop)"
+
+[[plugins]]
+dir = "docs-lookup"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/docs-lookup"
+cargo_pkg = "docs-lookup"
+binaries = ["zhuye-docs-lookup-server"]
+release_tag = "docs-lookup-v0.1.0"
+standalone_tag_prefix = "docs-lookup-v"
+build_script = "scripts/build_docs_lookup_plugin.sh"
+e2e_script = "tests/e2e/plugins/docs-lookup.py"
+e2e_tier = "optional-net"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "对标 Context7 的实时库文档与代码样例拉取（MDN/docs.rs/npm/PyPI/GitHub/llms.txt）"
+short_en = "Context7-style live library docs & topic extraction (MDN/docs.rs/npm/PyPI/llms.txt)"
+summary_zh = "免 Key 实时拉取 MDN、crates.io/docs.rs、npm、PyPI、GitHub README 与 SSRF 防护的 `/llms.txt` 并按主题提取相关章节（支持可选 Context7 API Key 与本地 TTL 缓存；CLI 与 Desktop）"
+summary_en = "Keyless live docs lookup across MDN, crates.io/docs.rs, npm, PyPI, GitHub README & SSRF-guarded `/llms.txt` with topic filtering, optional Context7 API key & TTL cache (CLI & Desktop)"
+
+[[plugins]]
+dir = "patch-apply"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/patch-apply"
+cargo_pkg = "patch-apply"
+binaries = ["zhuye-patch-apply-server"]
+release_tag = "patch-apply-v0.1.0"
+standalone_tag_prefix = "patch-apply-v"
+build_script = "scripts/build_patch_apply_plugin.sh"
+e2e_script = "tests/e2e/plugins/patch-apply.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "全有或全无原子多文件 Unified Diff 补丁引擎（模糊行号匹配与 .bak 备份）"
+short_en = "All-or-nothing atomic multi-file unified diff engine with fuzzy match & .bak backups"
+summary_zh = "对多文件 unified diff 先做全量内存预检与模糊上下文偏移匹配，任一 hunk 冲突即全盘回滚不落盘，支持祖先路径防逃逸、allow_delete 安全门与 `.bak` 备份（支持 CLI 与 Desktop）"
+summary_en = "Atomic multi-file unified diff applier with in-memory preflight, fuzzy line-offset matching, all-or-nothing rollback on conflict, workspace confinement, `allow_delete` gate & `.bak` backups (CLI & Desktop)"
+
+[[plugins]]
+dir = "task-board"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/task-board"
+cargo_pkg = "task-board"
+binaries = ["zhuye-task-board-server"]
+release_tag = "task-board-v0.1.0"
+standalone_tag_prefix = "task-board-v"
+build_script = "scripts/build_task_board_plugin.sh"
+e2e_script = "tests/e2e/plugins/task-board.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "项目级持久化 Kanban 任务看板（六列流转、依赖阻塞校验、WIP 限制与 HTML 导出）"
+short_en = "Persistent project Kanban task board (6 columns, dependency gating, WIP & HTML export)"
+summary_zh = "在 `.zhuye/board/` 跨会话持久化管理 backlog/todo/in_progress/review/done/blocked 六列看板，支持前置依赖阻塞检查、WIP 提醒、就绪队列与离线 HTML/Markdown 导出（支持 CLI 与 Desktop）"
+summary_en = "Cross-session `.zhuye/board/` six-column Kanban board with dependency blocker checks, WIP warnings, ready queue & self-contained HTML/Markdown export (CLI & Desktop)"
+
+[[plugins]]
+dir = "repo-pack"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/repo-pack"
+cargo_pkg = "repo-pack"
+binaries = ["zhuye-repo-pack-server"]
+release_tag = "repo-pack-v0.1.0"
+standalone_tag_prefix = "repo-pack-v"
+build_script = "scripts/build_repo_pack_plugin.sh"
+e2e_script = "tests/e2e/plugins/repo-pack.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "对标 Repomix 的仓库上下文打包器（Token 估算、密钥脱敏、XML/MD/JSON 分片）"
+short_en = "Repomix-style repository packer (token estimate, secret masking, XML/MD/JSON pages)"
+summary_zh = "快速扫描目录树并估算文件 Token 分布，跳过二进制与构建产物，自动脱敏疑似明文密钥，支持空行/注释压缩与按 Token 预算分页导出 XML/Markdown/JSON（支持 CLI 与 Desktop）"
+summary_en = "Scans repository trees and token budgets while skipping binaries/artifacts, masking suspected secrets, optionally compressing blanks/comments & paginating XML/Markdown/JSON bundles (CLI & Desktop)"
+
+[[plugins]]
+dir = "think-graph"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/think-graph"
+cargo_pkg = "think-graph"
+binaries = ["zhuye-think-graph-server"]
+release_tag = "think-graph-v0.1.0"
+standalone_tag_prefix = "think-graph-v"
+build_script = "scripts/build_think_graph_plugin.sh"
+e2e_script = "tests/e2e/plugins/think-graph.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "对标 Sequential Thinking 的结构化推理图谱（分支、审计修订链与 Mermaid）"
+short_en = "Sequential-thinking reasoning graph (branches, revision lineage & Mermaid export)"
+summary_zh = "持久化保存分步推导、假设与证据、置信度、备选分支及保留 `revises_id` 谱系的修订节点，支持导出 Markdown 树、Mermaid flowchart 与紧凑收敛摘要（支持 CLI 与 Desktop）"
+summary_en = "Persists multi-step reasoning, hypotheses/evidence, confidence scores, alternative branches & `revises_id` audit lineage with Markdown, Mermaid flowchart & summary exports (CLI & Desktop)"
+
 # ── 2. 宿主专用独立分发插件（按 CLI / Desktop 严格区分） ─────────────────────
 
 [[plugins]]
@@ -561,6 +927,8 @@ binaries = ["zhuye-browser-server"]
 release_tag = "browser-v0.2.0"
 standalone_tag_prefix = "browser-v"
 build_script = "scripts/build_browser_plugin.sh"
+e2e_script = "tests/e2e/plugins/browser.py"
+e2e_tier = "degraded-shim"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -586,6 +954,8 @@ binaries = ["zhuye-remote-host"]
 release_tag = "remote-connect-v0.1.2"
 standalone_tag_prefix = "remote-connect-v"
 build_script = "scripts/build_remote_connect_plugin.sh"
+e2e_script = "tests/e2e/plugins/remote-connect.py"
+e2e_tier = "loopback"
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -611,6 +981,8 @@ source_crate = "plugins/plugin-demo/wasm"
 release_tag = "plugin-demo-v0.1.0"
 standalone_tag_prefix = "plugin-demo-v"
 build_script = "scripts/build_plugin_demo_wasm.sh"
+e2e_script = "tests/e2e/plugins/plugin-demo.py"
+e2e_tier = "wasm"
 targets = ["any"]
 has_zip = true
 requires_model = false

@@ -1,0 +1,32 @@
+[package]
+name = "session-scope"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 会话级工作区边界隔离与只读目录白名单 PreToolUse 守卫插件（支持 .zhuye/scope.json 项目策略与审计）"
+
+[lib]
+name = "zhuye_session_scope"
+
+[[bin]]
+name = "zhuye-session-scope-server"
+path = "src/bin/zhuye-session-scope-server.rs"
+
+[[bin]]
+name = "zhuye-scope-hook"
+path = "src/bin/zhuye-scope-hook.rs"
+
+[dependencies]
+chrono = { workspace = true }
+globset = { workspace = true }
+plugin-mcp = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

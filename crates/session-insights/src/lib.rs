@@ -131,6 +131,6 @@ fn handle_export_eval(args: &Value, cfg: &SessionConfig) -> Result<Value, String
     let out: Option<PathBuf> = opt_str(args, "output_path")
         .map(|raw| resolve_path(raw, false))
         .transpose()?;
-    let redact = cfg.redact_before_export && opt_bool(args, "redact", true);
+    let redact = cfg.redact_before_export || opt_bool(args, "redact", true);
     export_eval_cases(&trace, out.as_deref(), redact)
 }

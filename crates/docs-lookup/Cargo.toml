@@ -1,0 +1,32 @@
+[package]
+name = "docs-lookup"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 对标 Context7 的实时库文档与代码样例拉取插件（MDN / docs.rs / npm README / PyPI / GitHub llms.txt / 可选 Context7 API + 本地缓存）"
+
+[lib]
+name = "zhuye_docs_lookup"
+
+[[bin]]
+name = "zhuye-docs-lookup-server"
+path = "src/bin/zhuye-docs-lookup-server.rs"
+
+[dependencies]
+hex = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

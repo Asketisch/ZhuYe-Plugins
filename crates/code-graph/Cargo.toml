@@ -1,0 +1,33 @@
+[package]
+name = "code-graph"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 持久化 SQLite 增量代码知识图谱插件（符号调用图、BFS 影响面分析、最短调用链追踪与热点/孤立符号发现）"
+
+[lib]
+name = "zhuye_code_graph"
+
+[[bin]]
+name = "zhuye-code-graph-server"
+path = "src/bin/zhuye-code-graph-server.rs"
+
+[dependencies]
+chrono = { workspace = true }
+globset = { workspace = true }
+hex = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+walkdir = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

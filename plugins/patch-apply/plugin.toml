@@ -1,0 +1,44 @@
+# Patch Apply —— 全有或全无原子多文件 Unified Diff 补丁引擎
+name = "patch-apply"
+version = "0.1.0"
+description = "原子应用多文件 unified diff：先全量内存预检（支持模糊行号偏移匹配），任一 hunk 冲突即全盘不落盘，并自动保留 .bak 备份"
+license = "Apache-2.0"
+keywords = ["patch", "diff", "unified-diff", "atomic", "edit", "refactor"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "patch-apply-panel", slot = "extension_center", label = "原子多文件 Diff 补丁引擎", description = "全有或全无应用 unified diff，含模糊上下文匹配与 .bak 备份", command = "/apply-patch" }
+]
+
+[user_config.allow_write]
+type = "boolean"
+title = "允许 patch_apply 写入文件"
+description = "关闭后仅允许只读预览（patch_preview）"
+default = true
+
+[user_config.allow_delete]
+type = "boolean"
+title = "允许补丁删除文件（+++ /dev/null）"
+description = "默认 false 安全门"
+default = false
+
+[user_config.create_backup]
+type = "boolean"
+title = "写入前保留 .bak 备份"
+description = "默认 true"
+default = true
+
+[user_config.fuzz_lines]
+type = "number"
+title = "上下文模糊偏移搜索半径（行）"
+description = "范围 0..=500"
+default = 50
+min = 0
+max = 500

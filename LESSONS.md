@@ -25,6 +25,16 @@
 - 防呆：`tests/test_workflows.py` 断言 `wasm32-wasip2` 在 `with.targets` 且不在 `components`。
 - Seen 1× (2026-12-18)。
 
+**`.mcp.json` / `hooks.json` 只能使用宿主真实支持的占位符集合，禁止发明 `${PLATFORM_TRIPLE}` 或 `${EXE_EXT}`。**
+- 2026-12-20：`forge-ops`、`qa-bench`、`repo-insights`、`session-insights` 四个插件的 `.mcp.json` 误用 `${PLUGIN_ROOT}/bin/${PLATFORM_TRIPLE}/...${EXE_EXT}`，但 `ZhuYe` / `ZhuYe-CLI` / `ZhuYe-Desktop` 的 `expand_plugin_root` 仅支持 `${PLUGIN_ROOT}` / `${CLAUDE_PLUGIN_ROOT}` / `${PLUGIN_TARGET}` / `${PLUGIN_PLATFORM}` / `${PLUGIN_OS}` / `${PLUGIN_ARCH}` / `${PLUGIN_EXE}`，导致真实宿主无法解析命令。统一改为 `${PLUGIN_ROOT}/bin/zhuye-<dir>-server`（由宿主 `resolve_plugin_bin_command` 自动探测 `bin/<triple>/` 与 `EXE_SUFFIX`）。
+- 防呆：`tests/e2e/harness.py::ManifestLoader.validate_placeholders` 严格拦截未知占位符，`tests/e2e/test_harness.py` 全仓扫描全部 `plugins/*/plugin.toml` 的 `.mcp.json` 与 `hooks/hooks.json`。
+- Seen 1× (2026-12-20)。
+
+**新落地独立插件 E2E 首跑即捕获 3 处真实生产缺陷（计数口径、安全配置绕过、停机死锁）。**
+- 2026-12-20：① `crates/notify-bridge/src/lib.rs` 的 `notify_send` 用 `results.len()` 作为 `sent_count`，把 SSRF 拦截的失败记录也算作发送成功（改为统计 `ok == true`）；② `crates/session-insights/src/lib.rs` 用 `cfg.redact_before_export && opt_bool(args, "redact", true)`，导致工具参数 `redact=false` 可绕过 `plugin.toml` 声明的「强制脱敏」（改为 `||`）；③ `crates/remote-host/src/ipc_client.rs` 在 `Shutdown` 后仅 `drop(out_tx)` 就 `write_task.await`，但 `SidecarState.inner.outbound`（`Arc` 共享）仍持有 sender 克隆导致进程永不退出（新增 `clear_outbound()` 释放）。
+- 防呆：已分别固化在 `tests/e2e/plugins/{notify-bridge,session-insights,remote-connect}.py` 并纳入 `ci.yml` / `release-*.yml` 的 `GATE_STRICT=1` 门禁。
+- Seen 1× (2026-12-20)。
+
 ## 验证与测试
 
 **矩阵作业写入共享命名空间的产物（artifact 名、tag 名、Release 名）时，名称必须全局唯一，(target, leg) 这类局部编号在跨维度时会撞名。**

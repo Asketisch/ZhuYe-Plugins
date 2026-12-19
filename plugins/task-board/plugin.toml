@@ -1,0 +1,38 @@
+# Task Board —— 项目级持久化 Kanban 任务看板插件
+name = "task-board"
+version = "0.1.0"
+description = "管理 `.zhuye/board/` 持久化 Kanban 看板（backlog/todo/in_progress/review/done/blocked），支持依赖阻塞校验、WIP 限制提醒与离线 HTML/Markdown 导出"
+license = "Apache-2.0"
+keywords = ["kanban", "task-board", "tasks", "workflow", "project-management"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "task-board-panel", slot = "extension_center", label = "项目 Kanban 任务看板", description = "跨会话持久化追踪任务状态、前置依赖阻塞与 WIP 限制", command = "/board" }
+]
+
+[user_config.board_dir]
+type = "string"
+title = "看板目录（相对仓库根）"
+description = "默认 `.zhuye/board`"
+default = ".zhuye/board"
+
+[user_config.wip_limit]
+type = "number"
+title = "in_progress 列 WIP 上限"
+description = "超过此数值时在响应中提示 wip_warning（1..=50）"
+default = 5
+min = 1
+max = 50
+
+[user_config.allow_writes]
+type = "boolean"
+title = "允许写入看板文件"
+description = "仅写入 board_dir"
+default = true

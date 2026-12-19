@@ -1,0 +1,30 @@
+# Paper Cite —— Reading Inbox、BibTeX 校验与多标准引用格式化插件
+name = "paper-cite"
+version = "0.1.0"
+description = "管理论文/文章稍后阅读收件箱（自动去重、标签与笔记）、BibTeX 解析校验、APA/IEEE/MLA/GB/T 7714 引用格式化、CrossRef DOI 解析与文献综述矩阵导出"
+license = "Apache-2.0"
+keywords = ["paper", "citation", "bibtex", "doi", "reading-inbox", "research"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "paper-cite-panel", slot = "extension_center", label = "文献阅读收件箱与引用工具", description = "管理阅读清单、校验 BibTeX、一键输出 APA/IEEE/MLA/GB-T-7714 引用与综述矩阵", command = "/cite" }
+]
+
+[user_config.allow_network]
+type = "boolean"
+title = "允许联网调用 CrossRef 解析 DOI"
+description = "关闭后仍可离线使用 Reading Inbox、BibTeX 校验与引用格式化"
+default = true
+
+[user_config.default_style]
+type = "string"
+title = "默认引用格式（apa / ieee / mla / gbt7714 / bibtex）"
+description = "cite_format 未显式传入 style 时的默认标准"
+default = "apa"
