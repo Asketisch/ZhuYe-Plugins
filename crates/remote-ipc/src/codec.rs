@@ -8,7 +8,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub const MAX_REMOTE_IPC_FRAME_BYTES: usize = 16 * 1024 * 1024;
 
 /// 协议版本号（用于宿主与 Sidecar 握手兼容校验）。
-pub const REMOTE_IPC_PROTOCOL_VERSION: u32 = 1;
+pub const REMOTE_IPC_PROTOCOL_VERSION: u32 = 2;
 
 /// 将任意可序列化消息编码为 `u32_le_len + JSON` 字节帧。
 pub fn encode_frame<T: Serialize>(msg: &T) -> Result<Vec<u8>, String> {

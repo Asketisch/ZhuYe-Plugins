@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0f1117">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>ZhuYe Mobile</title>
+  <link rel="manifest" href="/mobile/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/mobile/icon.svg">
+  <link rel="apple-touch-icon" href="/mobile/icon.svg">
+  <link rel="stylesheet" href="/mobile/style.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span id="conn-dot" class="dot dot-idle" aria-label="连接状态"></span>
+        <div class="topbar-meta">
+          <div id="topbar-title" class="topbar-title">ZhuYe Mobile</div>
+          <div id="topbar-sub" class="topbar-sub">正在连接 Tailscale 节点…</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-qr" class="icon-btn" type="button" title="扫码分享">QR</button>
+        <button id="btn-refresh" class="icon-btn" type="button" title="刷新">刷新</button>
+        <button id="btn-logout" class="icon-btn hidden" type="button" title="退出口令">退出</button>
+      </div>
+    </header>
+
+    <main class="main-area">
+      <section id="view-sessions" class="view active">
+        <div class="panel-header">
+          <h2>实时会话（Desktop）</h2>
+          <button id="btn-reload-sessions" class="pill-btn" type="button">刷新列表</button>
+        </div>
+        <div id="live-sessions-list" class="card-list"></div>
+
+        <div class="panel-header spaced">
+          <h2>共享工作区与历史</h2>
+          <button id="btn-new-session" class="pill-btn primary" type="button">+ 新建会话</button>
+        </div>
+        <div id="workspaces-bar" class="chips-row"></div>
+        <div id="history-sessions-list" class="card-list"></div>
+      </section>
+
+      <section id="view-chat" class="view">
+        <div class="chat-status-bar">
+          <span id="chat-slot-badge" class="badge">未选择</span>
+          <button id="btn-perm-mode" class="badge clickable" type="button">mode: auto</button>
+          <button id="btn-compact" class="badge clickable" type="button">压缩</button>
+          <button id="btn-rename" class="badge clickable" type="button">重命名</button>
+          <span id="chat-running-badge" class="badge badge-ok hidden">运行中…</span>
+        </div>
+        <div id="readonly-banner" class="banner banner-warn hidden">
+          当前桌面端已关闭远程写入与交互权限（只读模式）。
+        </div>
+        <div id="chat-messages" class="chat-scroll"></div>
+        <div id="pending-dock" class="pending-dock"></div>
+        <div class="composer">
+          <textarea id="composer-input" rows="1" placeholder="输入消息发送到当前会话…"></textarea>
+          <div class="composer-buttons">
+            <button id="btn-voice" class="pill-btn hidden" type="button" title="语音输入">🎤</button>
+            <button id="btn-steer" class="pill-btn warn hidden" type="button">引导</button>
+            <button id="btn-interrupt" class="pill-btn danger hidden" type="button">中断</button>
+            <button id="btn-send" class="pill-btn primary" type="button">发送</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-workspace" class="view">
+        <div class="subtab-bar">
+          <button class="subtab active" data-subtab="files" type="button">文件</button>
+          <button class="subtab" data-subtab="search" type="button">搜索</button>
+          <button class="subtab" data-subtab="git" type="button">Git</button>
+        </div>
+        <div id="ws-label" class="ws-path-bar">未选择工作区</div>
+
+        <div id="subview-files" class="subview active">
+          <div class="ws-toolbar">
+            <button id="btn-fs-up" class="pill-btn" type="button">↑ 上级</button>
+            <span id="fs-cur-path" class="mono-sm truncate">.</span>
+            <button id="btn-fs-reload" class="pill-btn" type="button">刷新</button>
+          </div>
+          <div id="fs-list" class="card-list"></div>
+          <div id="file-viewer" class="file-viewer hidden">
+            <div class="ws-toolbar">
+              <span id="file-viewer-path" class="mono-sm truncate"></span>
+              <div class="row-gap">
+                <button id="btn-file-edit" class="pill-btn hidden" type="button">编辑</button>
+                <button id="btn-file-save" class="pill-btn primary hidden" type="button">保存</button>
+                <button id="btn-file-close" class="pill-btn" type="button">关闭</button>
+              </div>
+            </div>
+            <pre id="file-viewer-pre" class="code-box"></pre>
+            <textarea id="file-viewer-edit" class="code-editor hidden"></textarea>
+          </div>
+        </div>
+
+        <div id="subview-search" class="subview">
+          <form id="search-form" class="inline-form">
+            <input id="search-input" type="search" placeholder="搜索代码或文件名…">
+            <button class="pill-btn primary" type="submit">搜索</button>
+          </form>
+          <div id="search-results" class="card-list"></div>
+        </div>
+
+        <div id="subview-git" class="subview">
+          <div class="ws-toolbar">
+            <span id="git-branch" class="badge">HEAD</span>
+            <button id="btn-git-refresh" class="pill-btn" type="button">刷新</button>
+          </div>
+          <div id="git-commit-box" class="inline-form hidden">
+            <input id="git-commit-msg" type="text" placeholder="Commit 提交说明…">
+            <button id="btn-git-commit" class="pill-btn primary" type="button">提交</button>
+          </div>
+          <div id="git-status-list" class="card-list"></div>
+          <div class="panel-header spaced">
+            <h3>工作区 Diff</h3>
+          </div>
+          <pre id="git-diff-box" class="diff-box"></pre>
+        </div>
+      </section>
+
+      <section id="view-terminal" class="view">
+        <div class="ws-toolbar">
+          <span id="pty-status" class="badge">未连接</span>
+          <div class="row-gap">
+            <button id="btn-pty-connect" class="pill-btn primary" type="button">连接终端</button>
+            <button id="btn-pty-close" class="pill-btn danger hidden" type="button">断开</button>
+          </div>
+        </div>
+        <div id="pty-readonly-banner" class="banner banner-warn hidden">
+          终端需要桌面端同时开启「共享工作区」与「允许远端写入」。
+        </div>
+        <pre id="pty-output" class="term-box"></pre>
+        <div class="term-keys">
+          <button class="key-btn" data-key="\u0003" type="button">Ctrl+C</button>
+          <button class="key-btn" data-key="\u0004" type="button">Ctrl+D</button>
+          <button class="key-btn" data-key="\u001b" type="button">Esc</button>
+          <button class="key-btn" data-key="\t" type="button">Tab</button>
+          <button class="key-btn" data-key="\u001b[A" type="button">↑</button>
+          <button class="key-btn" data-key="\u001b[B" type="button">↓</button>
+          <button id="btn-pty-clear" class="key-btn" type="button">清屏</button>
+        </div>
+        <form id="pty-form" class="inline-form">
+          <input id="pty-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入命令回车执行…">
+          <button class="pill-btn primary" type="submit">发送</button>
+        </form>
+      </section>
+    </main>
+
+    <nav class="tabbar" role="tablist">
+      <button class="tab-btn active" data-tab="sessions" type="button"><span>💬</span><span>会话</span></button>
+      <button class="tab-btn" data-tab="chat" type="button"><span>🤖</span><span>对话</span></button>
+      <button class="tab-btn" data-tab="workspace" type="button"><span>📁</span><span>工作区</span></button>
+      <button class="tab-btn" data-tab="terminal" type="button"><span>⌨️</span><span>终端</span></button>
+    </nav>
+  </div>
+
+  <div id="auth-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h2>访问口令校验</h2>
+      <p>当前桌面端已启用 Bearer Token 鉴权，请输入口令以换取安全会话 Cookie。</p>
+      <form id="auth-form" class="stack-form">
+        <input id="auth-token-input" type="password" autocomplete="current-password" placeholder="输入 Bearer Token">
+        <div id="auth-error" class="form-error hidden"></div>
+        <button class="pill-btn primary full" type="submit">解锁访问</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="qr-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card center">
+      <h2>手机扫码打开</h2>
+      <img id="qr-img" class="qr-img" alt="当前页面二维码">
+      <div id="qr-url-text" class="mono-sm break-all"></div>
+      <div class="row-gap center">
+        <button id="btn-qr-copy" class="pill-btn primary" type="button">复制链接</button>
+        <button id="btn-qr-close" class="pill-btn" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="/mobile/app.js"></script>
+</body>
+</html>

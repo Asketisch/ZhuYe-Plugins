@@ -1,11 +1,15 @@
-//! Tailscale P2P 与 HTTP 状态服务鉴权、Query 解码与恒定时间口令校验。
+//! Tailscale P2P 与移动端 Web 服务鉴权、Cookie 提取、同源 CSRF/CSWSH 防护与恒定时间口令校验。
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 
 use zhuye_remote_ipc::TailscaleTrustMode;
 
+use super::http::{header_value, parse_cookie_value};
 use crate::tailscale::whois::{is_tailscale_or_loopback_ip, verify_same_user_peer};
+
+/// 移动端浏览器同源会话 Cookie 名。
+pub const MOBILE_AUTH_COOKIE: &str = "zhuye_mobile_auth";
 
 /// 恒定时间字节串比对，防止计时侧信道。
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -22,6 +26,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthOutcome {
     Allowed,
+    ShowLogin,
     Unauthorized(&'static str),
     Forbidden(String),
 }
@@ -75,10 +80,9 @@ pub fn parse_query_map(query: Option<&str>) -> HashMap<String, String> {
     map
 }
 
+/// 依次从 `Authorization: Bearer`、移动端 `HttpOnly` Cookie、`?token=` 提取令牌。
 pub fn extract_request_token(headers: &[(String, String)], query: Option<&str>) -> Option<String> {
-    if let Some((_, val)) = headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+    if let Some(val) = header_value(headers, "authorization")
         && let Some(token) = val
             .strip_prefix("Bearer ")
             .or_else(|| val.strip_prefix("bearer "))
@@ -86,6 +90,9 @@ pub fn extract_request_token(headers: &[(String, String)], query: Option<&str>) 
             .filter(|t| !t.is_empty())
     {
         return Some(token.to_string());
+    }
+    if let Some(cookie_tok) = parse_cookie_value(headers, MOBILE_AUTH_COOKIE) {
+        return Some(percent_decode(&cookie_tok));
     }
     let query = query?;
     for pair in query.split('&') {
@@ -99,7 +106,14 @@ pub fn extract_request_token(headers: &[(String, String)], query: Option<&str>) 
     None
 }
 
-fn tokens_match(expected: Option<&str>, provided: Option<&str>) -> bool {
+pub(super) fn query_has_token(query: Option<&str>) -> bool {
+    query.is_some_and(|q| {
+        q.split('&')
+            .any(|p| p.split_once('=').is_some_and(|(k, v)| k == "token" && !v.is_empty()))
+    })
+}
+
+pub fn tokens_match(expected: Option<&str>, provided: Option<&str>) -> bool {
     let Some(exp) = expected.map(str::trim).filter(|s| !s.is_empty()) else {
         return false;
     };
@@ -107,6 +121,95 @@ fn tokens_match(expected: Option<&str>, provided: Option<&str>) -> bool {
         return false;
     };
     constant_time_eq(exp.as_bytes(), got.as_bytes())
+}
+
+/// 浏览器请求若携带 `Origin`，强制校验其 `host[:port]` 与 `Host` 同源，阻断 CSRF 与 CSWSH。
+pub fn verify_same_origin(headers: &[(String, String)]) -> Result<(), &'static str> {
+    let Some(origin_raw) = header_value(headers, "origin") else {
+        return Ok(());
+    };
+    let origin = origin_raw.trim();
+    if origin.is_empty() || origin.eq_ignore_ascii_case("null") {
+        return Err("cross-origin request blocked (null origin)");
+    }
+    let Some(host_raw) = header_value(headers, "host").map(str::trim).filter(|h| !h.is_empty())
+    else {
+        return Err("missing Host header for Origin check");
+    };
+    let Ok(parsed) = url::Url::parse(origin) else {
+        return Err("invalid Origin header");
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("unsupported Origin scheme");
+    }
+    let origin_host = parsed.host_str().unwrap_or("");
+    let origin_authority = match parsed.port() {
+        Some(p) => format!("{origin_host}:{p}"),
+        None => origin_host.to_string(),
+    };
+    if origin_authority.eq_ignore_ascii_case(host_raw) {
+        return Ok(());
+    }
+    // 允许反向代理（如 tailscale serve）在默认端口省略 `:443` / `:80` 的场景。
+    let host_no_default = host_raw
+        .strip_suffix(":443")
+        .filter(|_| parsed.scheme() == "https")
+        .or_else(|| host_raw.strip_suffix(":80").filter(|_| parsed.scheme() == "http"))
+        .unwrap_or(host_raw);
+    if origin_authority.eq_ignore_ascii_case(host_no_default) {
+        return Ok(());
+    }
+    Err("cross-origin request blocked (Origin/Host mismatch)")
+}
+
+/// 仅当请求来自本机回环（如 `tailscale serve` 反代）且带 `X-Forwarded-Proto: https` 时标记 Cookie `Secure`。
+pub fn is_forwarded_https(peer_ip: IpAddr, headers: &[(String, String)]) -> bool {
+    peer_ip.is_loopback()
+        && header_value(headers, "x-forwarded-proto")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("https"))
+}
+
+pub fn build_auth_cookie(token: &str, secure: bool) -> String {
+    let encoded: String = token
+        .bytes()
+        .flat_map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                vec![b as char]
+            }
+            _ => format!("%{b:02X}").chars().collect(),
+        })
+        .collect();
+    let sec = if secure { "; Secure" } else { "" };
+    format!("{MOBILE_AUTH_COOKIE}={encoded}; HttpOnly; SameSite=Strict; Path=/{sec}")
+}
+
+pub fn build_logout_cookie(secure: bool) -> String {
+    let sec = if secure { "; Secure" } else { "" };
+    format!("{MOBILE_AUTH_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{sec}")
+}
+
+/// 校验非 `TokenOnly` 模式的来源 IP 边界（Tailscale CGNAT/ULA 或 loopback）与 WHOIS 同账户。
+pub async fn check_network_boundary(
+    peer_ip: IpAddr,
+    trust_mode: TailscaleTrustMode,
+    self_user_id: Option<i64>,
+) -> Result<(), String> {
+    if trust_mode == TailscaleTrustMode::TokenOnly {
+        return Ok(());
+    }
+    if !is_tailscale_or_loopback_ip(peer_ip) {
+        return Err(format!(
+            "source ip {peer_ip} is outside tailscale CGNAT/ULA and loopback"
+        ));
+    }
+    if peer_ip.is_loopback() {
+        return Ok(());
+    }
+    let Some(expected_uid) = self_user_id else {
+        return Err("tailscale self user_id unavailable for whois verification".into());
+    };
+    verify_same_user_peer(peer_ip, expected_uid).await?;
+    Ok(())
 }
 
 pub async fn authorize_request(
@@ -126,10 +229,8 @@ pub async fn authorize_request(
         };
     }
 
-    if !is_tailscale_or_loopback_ip(peer_ip) {
-        return AuthOutcome::Forbidden(format!(
-            "source ip {peer_ip} is outside tailscale CGNAT/ULA and loopback"
-        ));
+    if let Err(reason) = check_network_boundary(peer_ip, trust_mode, self_user_id).await {
+        return AuthOutcome::Forbidden(reason);
     }
 
     if peer_ip.is_loopback() {
@@ -151,15 +252,6 @@ pub async fn authorize_request(
         };
     }
 
-    let Some(expected_uid) = self_user_id else {
-        return AuthOutcome::Forbidden(
-            "tailscale self user_id unavailable for whois verification".into(),
-        );
-    };
-    if let Err(reason) = verify_same_user_peer(peer_ip, expected_uid).await {
-        return AuthOutcome::Forbidden(reason);
-    }
-
     match trust_mode {
         TailscaleTrustMode::SameUserAuto => AuthOutcome::Allowed,
         TailscaleTrustMode::SameUserPlusToken | TailscaleTrustMode::TokenOnly => {
@@ -171,5 +263,19 @@ pub async fn authorize_request(
                 )
             }
         }
+    }
+}
+
+/// 静态网页外壳鉴权：网段/WHOIS 未通过仍返回 `Forbidden`；仅缺 Token 时放行纯静态登录壳。
+pub async fn authorize_web_shell(
+    peer_ip: IpAddr,
+    trust_mode: TailscaleTrustMode,
+    expected_token: Option<&str>,
+    self_user_id: Option<i64>,
+    provided_token: Option<&str>,
+) -> AuthOutcome {
+    match authorize_request(peer_ip, trust_mode, expected_token, self_user_id, provided_token).await {
+        AuthOutcome::Unauthorized(_) => AuthOutcome::ShowLogin,
+        other => other,
     }
 }

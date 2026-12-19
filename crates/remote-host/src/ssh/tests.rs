@@ -1,5 +1,6 @@
 //! `remote-host::ssh` 单元测试（覆盖参数转义、目录解析、history/known_hosts 与 askpass 守护）。
 
+#[cfg(not(windows))]
 use super::askpass::AskpassGuard;
 use super::bootstrap::script_with_accel;
 use super::bootstrap_relay::parse_remote_platform;

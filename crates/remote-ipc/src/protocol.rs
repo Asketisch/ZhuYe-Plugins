@@ -10,8 +10,8 @@ use crate::types_ssh::{
     RemoteSessionInfo,
 };
 use crate::types_tailscale::{
-    DiscoveredTailscalePeer, RemoteConfig, SharedWorkspaceEntry, TailscaleMeshDiscovery,
-    TailscalePeerEndpoint, TailscaleStatus,
+    DiscoveredTailscalePeer, LiveSessionSummary, RemoteConfig, SharedWorkspaceEntry,
+    TailscaleMeshDiscovery, TailscalePeerEndpoint, TailscaleStatus,
 };
 
 /// 宿主发送给 `zhuye-remote-host` Sidecar 的协议帧。
@@ -333,6 +333,13 @@ pub enum SidecarResponse {
 pub enum HostReverseReq {
     GetHostStatus,
     ListLocalSharedWorkspaces,
+    /// 列出 Desktop 当前已打开的前台 / 后台保活 / 托管会话摘要。
+    ListLiveSessions,
+    /// 获取指定会话快照（历史记录、挂起交互、运行态、权限模式与在途流缓冲预览）。
+    GetSessionSnapshot {
+        sid: String,
+        workspace: Option<String>,
+    },
     GetSshSecret {
         host_name: String,
     },
@@ -398,6 +405,7 @@ pub enum HostReverseResp {
     OptionalString(Option<String>),
     Json(Value),
     SharedWorkspaces(Vec<SharedWorkspaceEntry>),
+    LiveSessions(Vec<LiveSessionSummary>),
     HttpReply {
         status: u16,
         body: String,

@@ -1,7 +1,9 @@
-//! Tailscale P2P 与 HTTP `/status` 服务端（支持 HTTP/1.1 Keep-Alive 与实时身份热刷新）。
+//! Tailscale P2P 与移动端 Web HTTP/WS 服务端（支持 HTTP/1.1 Keep-Alive、Cookie 鉴权、CSRF 守卫与实时身份热刷新）。
 
 pub mod auth;
 mod http;
+mod mobile_api;
+mod web;
 pub mod ws_bridge;
 
 #[cfg(test)]
@@ -15,17 +17,21 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{RwLock, watch};
-use zhuye_remote_ipc::{
-    HostReverseReq, HostReverseResp, SidecarPushEvent, TailscalePeerIdentity, TailscaleStatus,
-};
+use zhuye_remote_ipc::{HostReverseReq, HostReverseResp, SidecarPushEvent, TailscaleStatus};
 
 use self::auth::{
-    AuthOutcome, authorize_request, extract_request_token, json_err, parse_query_map,
+    AuthOutcome, authorize_request, authorize_web_shell, extract_request_token, json_err,
+    parse_query_map, verify_same_origin,
 };
 use self::http::{
     KEEPALIVE_IDLE_TIMEOUT, MAX_BODY_BYTES, parse_http_headers, peek_headers, write_json_response,
-    write_unauthorized,
+    write_json_with_headers, write_unauthorized,
 };
+use self::mobile_api::{
+    build_identity_json, dispatch_mobile_api, handle_mobile_auth, handle_mobile_logout,
+    serve_qr_svg,
+};
+use self::web::{is_web_shell_path, serve_web_asset};
 pub use self::ws_bridge::WsRelayHub;
 use self::ws_bridge::{handle_ws_pty, handle_ws_session};
 use crate::runtime_state::SidecarState;
@@ -123,7 +129,7 @@ pub async fn start_with_options(
     });
 
     tokio::spawn(async move {
-        tracing::info!(port = bound, "zhuye-remote-host P2P server listening");
+        tracing::info!(port = bound, "zhuye-remote-host P2P & mobile web server listening");
         loop {
             tokio::select! {
                 _ = stop_rx.changed() => {
@@ -151,6 +157,26 @@ pub async fn start_with_options(
     });
 
     Ok((bound, stop_tx))
+}
+
+async fn read_request_body(
+    stream: &mut TcpStream,
+    parsed: &self::http::ParsedHeader,
+) -> Result<Vec<u8>, (u16, String)> {
+    if parsed.is_chunked {
+        return Err(json_err(501, "chunked transfer encoding not supported"));
+    }
+    if parsed.content_length > MAX_BODY_BYTES {
+        return Err(json_err(413, "request body too large"));
+    }
+    let mut raw = vec![0u8; parsed.header_end + parsed.content_length];
+    if tokio::time::timeout(Duration::from_secs(15), stream.read_exact(&mut raw))
+        .await
+        .is_err()
+    {
+        return Err(json_err(400, "request body timeout"));
+    }
+    Ok(raw[parsed.header_end..].to_vec())
 }
 
 async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<ServerContext>) {
@@ -188,6 +214,101 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
             .as_ref()
             .and_then(|ts| ts.self_user.as_ref().map(|u| u.user_id));
 
+        // 1) 静态移动端网页外壳路由：受 enable_mobile_web 与网段/WHOIS 守卫，缺 Token 时渲染登录门。
+        if parsed.method == "GET" && is_web_shell_path(&parsed.path) {
+            if !cfg.enable_mobile_web {
+                let _ = write_json_response(
+                    &mut stream,
+                    404,
+                    json_err(404, "mobile web UI is disabled").1,
+                    false,
+                )
+                .await;
+                return;
+            }
+            let auth = authorize_web_shell(
+                peer.ip(),
+                cfg.trust_mode,
+                cfg.auth_token.as_deref(),
+                self_user_id,
+                provided_token.as_deref(),
+            )
+            .await;
+            let allowed = match auth {
+                AuthOutcome::Allowed => true,
+                AuthOutcome::ShowLogin => false,
+                AuthOutcome::Forbidden(msg) => {
+                    let _ =
+                        write_json_response(&mut stream, 403, json_err(403, &msg).1, false).await;
+                    return;
+                }
+                AuthOutcome::Unauthorized(msg) => {
+                    let _ = write_unauthorized(&mut stream, msg).await;
+                    return;
+                }
+            };
+            let _ = read_request_body(&mut stream, &parsed).await;
+            if serve_web_asset(
+                &mut stream,
+                peer.ip(),
+                &parsed.headers,
+                &parsed.path,
+                parsed.query.as_deref(),
+                provided_token.as_deref(),
+                parsed.keep_alive,
+                allowed,
+            )
+            .await
+            .is_err()
+                || !parsed.keep_alive
+            {
+                return;
+            }
+            continue;
+        }
+
+        // 2) 移动端 Cookie 换取 / 退出（强制 Origin 同源校验，未认证前可调用但仍受 Tailnet 边界约束）。
+        if parsed.method == "POST"
+            && matches!(parsed.path.as_str(), "/mobile/api/auth" | "/mobile/api/logout")
+        {
+            if !cfg.enable_mobile_web {
+                let _ = write_json_response(
+                    &mut stream,
+                    404,
+                    json_err(404, "mobile web UI is disabled").1,
+                    false,
+                )
+                .await;
+                return;
+            }
+            if let Err(msg) = verify_same_origin(&parsed.headers) {
+                let _ = read_request_body(&mut stream, &parsed).await;
+                let _ = write_json_response(&mut stream, 403, json_err(403, msg).1, false).await;
+                return;
+            }
+            let body = match read_request_body(&mut stream, &parsed).await {
+                Ok(b) => b,
+                Err((st, msg)) => {
+                    let _ = write_json_response(&mut stream, st, msg, false).await;
+                    return;
+                }
+            };
+            let (st, resp, extra) = if parsed.path == "/mobile/api/auth" {
+                handle_mobile_auth(&ctx, peer.ip(), &parsed.headers, ts_live.as_ref(), &body).await
+            } else {
+                handle_mobile_logout(peer.ip(), &parsed.headers)
+            };
+            if write_json_with_headers(&mut stream, st, resp, &extra, parsed.keep_alive)
+                .await
+                .is_err()
+                || !parsed.keep_alive
+            {
+                return;
+            }
+            continue;
+        }
+
+        // 3) 其余全部 API 与 WebSocket：强制完整鉴权。
         match authorize_request(
             peer.ip(),
             cfg.trust_mode,
@@ -198,8 +319,8 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
         .await
         {
             AuthOutcome::Allowed => {}
-            AuthOutcome::Unauthorized(msg) => {
-                let _ = write_unauthorized(&mut stream, msg).await;
+            AuthOutcome::ShowLogin | AuthOutcome::Unauthorized(_) => {
+                let _ = write_unauthorized(&mut stream, "missing or invalid bearer token").await;
                 return;
             }
             AuthOutcome::Forbidden(msg) => {
@@ -208,11 +329,22 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
             }
         }
 
+        // 对浏览器写操作与 WebSocket 升级强制同源 Origin 校验，防 CSRF / CSWSH。
+        let is_ws_path = parsed.method == "GET"
+            && (parsed.path == "/v1/ws/session" || parsed.path == "/v1/ws/pty");
+        if (parsed.method != "GET" || is_ws_path)
+            && let Err(msg) = verify_same_origin(&parsed.headers)
+        {
+            if !is_ws_path {
+                let _ = read_request_body(&mut stream, &parsed).await;
+            }
+            let _ = write_json_response(&mut stream, 403, json_err(403, msg).1, false).await;
+            return;
+        }
+
         let query_map = parse_query_map(parsed.query.as_deref());
 
-        if parsed.method == "GET"
-            && (parsed.path == "/v1/ws/session" || parsed.path == "/v1/ws/pty")
-        {
+        if is_ws_path {
             if !parsed.is_ws_upgrade {
                 let _ = write_json_response(
                     &mut stream,
@@ -234,34 +366,41 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
             return;
         }
 
-        if parsed.content_length > MAX_BODY_BYTES {
-            let _ = write_json_response(
-                &mut stream,
-                413,
-                json_err(413, "request body too large").1,
-                false,
-            )
-            .await;
-            return;
+        if parsed.method == "GET" && parsed.path == "/mobile/api/qr.svg" {
+            if !cfg.enable_mobile_web {
+                let _ = write_json_response(
+                    &mut stream,
+                    404,
+                    json_err(404, "mobile web UI is disabled").1,
+                    false,
+                )
+                .await;
+                return;
+            }
+            let _ = read_request_body(&mut stream, &parsed).await;
+            if serve_qr_svg(&mut stream, peer.ip(), &parsed.headers, &query_map, parsed.keep_alive)
+                .await
+                .is_err()
+                || !parsed.keep_alive
+            {
+                return;
+            }
+            continue;
         }
-        let mut raw = vec![0u8; parsed.header_end + parsed.content_length];
-        if tokio::time::timeout(Duration::from_secs(15), stream.read_exact(&mut raw))
-            .await
-            .is_err()
-        {
-            return;
-        }
-        let body = &raw[parsed.header_end..];
 
-        let (status, resp_body) = dispatch_http(
-            &ctx,
-            ts_live,
-            &parsed.method,
-            &parsed.path,
-            &query_map,
-            body,
-        )
-        .await;
+        let body = match read_request_body(&mut stream, &parsed).await {
+            Ok(b) => b,
+            Err((st, msg)) => {
+                let _ = write_json_response(&mut stream, st, msg, false).await;
+                return;
+            }
+        };
+
+        let (status, resp_body) = if parsed.path.starts_with("/mobile/api/") {
+            dispatch_mobile_api(&ctx, ts_live, &parsed.method, &parsed.path, &query_map).await
+        } else {
+            dispatch_http(&ctx, ts_live, &parsed.method, &parsed.path, &query_map, &body).await
+        };
         if write_json_response(&mut stream, status, resp_body, parsed.keep_alive)
             .await
             .is_err()
@@ -307,53 +446,14 @@ async fn dispatch_http(
                 "session_id": host_status.get("session_id").and_then(|v| v.as_str()),
                 "share_workspaces": cfg.share_workspaces,
                 "allow_remote_write": cfg.allow_remote_write,
+                "mobile_web_enabled": cfg.enable_mobile_web,
                 "trust_mode": cfg.trust_mode,
                 "version": env!("CARGO_PKG_VERSION"),
                 "submodule_version": ctx.state.submodule_version(),
             });
             (200, payload.to_string())
         }
-        ("GET", "/v1/identity") => {
-            let ts = match ts_live {
-                Some(t) => t,
-                None => ctx.current_tailscale().await,
-            };
-            let user = ts.self_user.as_ref();
-            let mut ips = ts.ipv4.clone();
-            ips.extend(ts.ipv6.iter().cloned());
-            let identity = TailscalePeerIdentity {
-                node_id: ts
-                    .self_node_id
-                    .clone()
-                    .or_else(|| ts.dns_name.clone())
-                    .unwrap_or_else(|| "local-node".to_string()),
-                dns_name: ts.dns_name.unwrap_or_default(),
-                host_name: ts.host_name.unwrap_or_default(),
-                tailscale_ips: ips,
-                user_id: user.map(|u| u.user_id),
-                login_name: user.map(|u| u.login_name.clone()).unwrap_or_default(),
-                display_name: user
-                    .map(|u| {
-                        if u.display_name.is_empty() {
-                            u.login_name.clone()
-                        } else {
-                            u.display_name.clone()
-                        }
-                    })
-                    .unwrap_or_default(),
-                profile_pic_url: user.and_then(|u| u.profile_pic_url.clone()),
-                os: std::env::consts::OS.to_string(),
-                desktop_version: env!("CARGO_PKG_VERSION").to_string(),
-                submodule_version: ctx.state.submodule_version(),
-                share_workspaces: cfg.share_workspaces,
-                allow_remote_write: cfg.allow_remote_write,
-                server_port: ctx.port,
-            };
-            (
-                200,
-                serde_json::to_string(&identity).unwrap_or_else(|_| "{}".to_string()),
-            )
-        }
+        ("GET", "/v1/identity") => build_identity_json(ctx, ts_live).await,
         ("GET", "/v1/workspaces") => {
             if !cfg.share_workspaces {
                 return (200, "[]".to_string());

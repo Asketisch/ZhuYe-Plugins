@@ -27,6 +27,12 @@ title = "随扩展启动内置 P2P / 状态监听服务"
 description = "开启后，启动 remote-connect Sidecar 时自动监听 P2P 协调端口供同 Tailscale 设备发现"
 default = true
 
+[user_config.enable_mobile_web]
+type = "boolean"
+title = "开启移动端 Web 会话控制界面"
+description = "开启后，同一 Tailscale 账号设备可通过手机浏览器访问 http://<tailscale-ip>:<port>/ 查看并操作桌面端实时会话、审批、终端、文件与 Git"
+default = true
+
 [user_config.listen_port]
 type = "number"
 title = "P2P 状态与协调端口"

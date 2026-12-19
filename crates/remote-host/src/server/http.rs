@@ -1,4 +1,4 @@
-//! Tailscale P2P HTTP 请求头解析、状态响应与常量。
+//! Tailscale P2P 与移动端 Web HTTP 请求头解析、Cookie 读取、安全响应头与响应写出。
 
 use std::time::Duration;
 
@@ -17,6 +17,7 @@ pub(super) struct ParsedHeader {
     pub query: Option<String>,
     pub headers: Vec<(String, String)>,
     pub content_length: usize,
+    pub is_chunked: bool,
     pub is_ws_upgrade: bool,
     pub keep_alive: bool,
     pub header_end: usize,
@@ -24,6 +25,33 @@ pub(super) struct ParsedHeader {
 
 fn find_header_end(buf: &[u8]) -> Option<usize> {
     buf.windows(4).position(|w| w == b"\r\n\r\n")
+}
+
+pub(super) fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+pub(super) fn parse_cookie_value(headers: &[(String, String)], name: &str) -> Option<String> {
+    for (k, v) in headers {
+        if !k.eq_ignore_ascii_case("cookie") {
+            continue;
+        }
+        for part in v.split(';') {
+            let trimmed = part.trim();
+            if let Some((ck, cv)) = trimmed.split_once('=')
+                && ck.trim() == name
+            {
+                let val = cv.trim();
+                if !val.is_empty() {
+                    return Some(val.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 pub(super) fn parse_http_headers(raw: &[u8]) -> Option<ParsedHeader> {
@@ -41,6 +69,7 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Option<ParsedHeader> {
     };
     let mut headers = Vec::new();
     let mut content_length = 0usize;
+    let mut is_chunked = false;
     let mut has_upgrade = false;
     let mut conn_close = false;
     let mut conn_keep_alive = false;
@@ -50,6 +79,10 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Option<ParsedHeader> {
             let val = v.trim().to_string();
             if key.eq_ignore_ascii_case("content-length") {
                 content_length = val.parse::<usize>().unwrap_or(0);
+            } else if key.eq_ignore_ascii_case("transfer-encoding")
+                && val.to_ascii_lowercase().contains("chunked")
+            {
+                is_chunked = true;
             } else if key.eq_ignore_ascii_case("upgrade") && val.eq_ignore_ascii_case("websocket") {
                 has_upgrade = true;
             } else if key.eq_ignore_ascii_case("connection") {
@@ -72,6 +105,7 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Option<ParsedHeader> {
         query,
         headers,
         content_length,
+        is_chunked,
         is_ws_upgrade: has_upgrade,
         keep_alive,
         header_end: header_end + 4,
@@ -108,25 +142,75 @@ pub(super) async fn peek_headers(stream: &TcpStream, wait: Duration) -> Option<V
 fn reason_phrase(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        204 => "No Content",
+        302 => "Found",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
         426 => "Upgrade Required",
+        501 => "Not Implemented",
         _ => "Internal Server Error",
     }
 }
 
+pub(super) async fn write_http_response(
+    stream: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    extra_headers: &[(&str, String)],
+    body: &[u8],
+    keep_alive: bool,
+) -> std::io::Result<()> {
+    let conn = if keep_alive { "keep-alive" } else { "close" };
+    let mut head = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: {}\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n",
+        status,
+        reason_phrase(status),
+        content_type,
+        body.len(),
+        conn,
+    );
+    for (k, v) in extra_headers {
+        // 严格防 CRLF 响应头注入。
+        if !k.contains(['\r', '\n', ':']) && !v.contains(['\r', '\n']) {
+            head.push_str(k);
+            head.push_str(": ");
+            head.push_str(v);
+            head.push_str("\r\n");
+        }
+    }
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes()).await?;
+    if !body.is_empty() {
+        stream.write_all(body).await?;
+    }
+    stream.flush().await?;
+    if !keep_alive {
+        // 先半关闭写端发 FIN，避免对端尚有未读请求体时直接 close 触发 macOS TCP RST。
+        let _ = stream.shutdown().await;
+    }
+    Ok(())
+}
+
 pub(super) async fn write_unauthorized(stream: &mut TcpStream, msg: &str) -> std::io::Result<()> {
     let body = json_err(401, msg).1;
-    let resp = format!(
-        "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    stream.write_all(resp.as_bytes()).await
+    let extra = [
+        ("WWW-Authenticate", "Bearer".to_string()),
+        ("Cache-Control", "no-store".to_string()),
+    ];
+    write_http_response(
+        stream,
+        401,
+        "application/json",
+        &extra,
+        body.as_bytes(),
+        false,
+    )
+    .await
 }
 
 pub(super) async fn write_json_response(
@@ -135,14 +219,48 @@ pub(super) async fn write_json_response(
     body: String,
     keep_alive: bool,
 ) -> std::io::Result<()> {
-    let conn = if keep_alive { "keep-alive" } else { "close" };
-    let resp = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: {}\r\n\r\n{}",
+    let extra = [("Cache-Control", "no-store".to_string())];
+    write_http_response(
+        stream,
         status,
-        reason_phrase(status),
-        body.len(),
-        conn,
-        body
-    );
-    stream.write_all(resp.as_bytes()).await
+        "application/json",
+        &extra,
+        body.as_bytes(),
+        keep_alive,
+    )
+    .await
+}
+
+pub(super) async fn write_json_with_headers(
+    stream: &mut TcpStream,
+    status: u16,
+    body: String,
+    extra_headers: &[(&str, String)],
+    keep_alive: bool,
+) -> std::io::Result<()> {
+    let mut headers = Vec::with_capacity(extra_headers.len() + 1);
+    headers.push(("Cache-Control", "no-store".to_string()));
+    headers.extend_from_slice(extra_headers);
+    write_http_response(
+        stream,
+        status,
+        "application/json",
+        &headers,
+        body.as_bytes(),
+        keep_alive,
+    )
+    .await
+}
+
+pub(super) async fn write_redirect(
+    stream: &mut TcpStream,
+    location: &str,
+    extra_headers: &[(&str, String)],
+    keep_alive: bool,
+) -> std::io::Result<()> {
+    let mut headers = Vec::with_capacity(extra_headers.len() + 2);
+    headers.push(("Location", location.to_string()));
+    headers.push(("Cache-Control", "no-store".to_string()));
+    headers.extend_from_slice(extra_headers);
+    write_http_response(stream, 302, "text/plain; charset=utf-8", &headers, b"", keep_alive).await
 }

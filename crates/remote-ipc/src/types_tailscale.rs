@@ -51,6 +51,9 @@ pub struct RemoteConfig {
     /// 扩展启用后是否随 Sidecar 启动自动开启 P2P 监听服务。
     #[serde(default = "default_true")]
     pub auto_start_daemon: bool,
+    /// 是否随 Sidecar 端口提供移动端 Web 控制界面（`/`、`/mobile` 与 `/mobile/api/*`）。
+    #[serde(default = "default_true")]
+    pub enable_mobile_web: bool,
     /// Tailscale 跨设备访问信任模式。
     #[serde(default)]
     pub trust_mode: TailscaleTrustMode,
@@ -74,6 +77,7 @@ impl Default for RemoteConfig {
             auto_connect: false,
             share_workspaces: true,
             auto_start_daemon: true,
+            enable_mobile_web: true,
             trust_mode: TailscaleTrustMode::SameUserAuto,
             allow_remote_write: true,
             local_cli_pin_submodule: true,
@@ -294,6 +298,25 @@ pub struct TailscalePeerEndpoint {
 pub fn tailscale_peer_key(node_id: &str) -> String {
     let clean = node_id.trim().strip_prefix("ts:").unwrap_or(node_id.trim());
     format!("ts:{clean}")
+}
+
+/// 桌面端实时活跃会话摘要（前台 / 后台保活 / 托管 / 远程占位）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveSessionSummary {
+    pub session_id: String,
+    pub title: String,
+    pub workspace: String,
+    pub model: String,
+    /// `foreground` | `background` | `hosted` | `remote`。
+    pub slot: String,
+    pub running: bool,
+    pub pending_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<String>,
+    /// 仅当 `slot == "remote"` 时标记为只读提示。
+    #[serde(default)]
+    pub readonly: bool,
 }
 
 /// 从 `remote_host` 标识解析是否为 Tailscale P2P 对端键名。
