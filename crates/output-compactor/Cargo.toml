@@ -1,0 +1,35 @@
+[package]
+name = "output-compactor"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 工具输出智能压缩（PostToolUse rewrite_tool_output）+ SQLite FTS5 BM25 检索沙箱 + Token 节省账本插件"
+
+[lib]
+name = "zhuye_output_compactor"
+
+[[bin]]
+name = "zhuye-output-compactor-server"
+path = "src/bin/zhuye-output-compactor-server.rs"
+
+[[bin]]
+name = "zhuye-compact-hook"
+path = "src/bin/zhuye-compact-hook.rs"
+
+[dependencies]
+chrono = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+{
+  "web-research": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-web-research-server",
+    "timeout_secs": 30
+  }
+}

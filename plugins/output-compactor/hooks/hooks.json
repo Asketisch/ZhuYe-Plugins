@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${PLUGIN_ROOT}/bin/zhuye-compact-hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

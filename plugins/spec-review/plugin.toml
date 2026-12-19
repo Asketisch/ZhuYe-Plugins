@@ -1,0 +1,45 @@
+# Spec Review —— 规格驱动开发（SDD/ADR）、交互式计划批注与极简代码审计插件
+name = "spec-review"
+version = "0.1.0"
+description = "管理 .zhuye/specs 规格包与需求↔任务追踪、ADR 决策记录、Plannotator 风格行锚点批注（HTML/Markdown 反馈导出）以及极简 diff 复杂度审计"
+license = "Apache-2.0"
+keywords = ["spec", "sdd", "adr", "plan-review", "annotations", "simplify", "diff"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "spec-review-panel", slot = "extension_center", label = "规格驱动开发与计划批注", description = "创建 SDD 规格、追踪 REQ↔T 覆盖率、添加计划/Diff 批注并导出离线 HTML 审阅报告", command = "/spec" },
+    { id = "spec-review-simplify", slot = "composer_menu", label = "极简代码重构审计", description = "审计当前 git diff 的长函数、深层嵌套、调试残留、吞错与重复行", command = "/simplify" }
+]
+
+[user_config.specs_dir]
+type = "string"
+title = "规格存储目录（相对仓库根）"
+description = "默认 `.zhuye/specs`，禁止使用绝对路径或 `..`"
+default = ".zhuye/specs"
+
+[user_config.export_dir]
+type = "string"
+title = "审阅报告导出目录（相对仓库根）"
+description = "默认 `.zhuye/reviews`，存放导出的离线 HTML 审阅报告"
+default = ".zhuye/reviews"
+
+[user_config.allow_writes]
+type = "boolean"
+title = "允许写入规格与报告目录"
+description = "仅写入 specs_dir 与 export_dir，绝不改动业务源代码"
+default = true
+
+[user_config.max_function_lines]
+type = "number"
+title = "简化审计函数行数告警阈值"
+description = "新增连续函数行超过此阈值时提示拆分评估（20..=500）"
+default = 80
+min = 20
+max = 500

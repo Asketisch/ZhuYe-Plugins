@@ -3,7 +3,7 @@
 ## 目录结构
 
 - `plugins/`：全部独立插件包目录（`plugin.toml`、`.mcp.json`、`commands/`、`skills/`、`hooks/`、`README*.md`）与单一事实源 `plugins/catalog.toml`（按 `hosts = ["cli", "desktop"]` / `["cli"]` / `["desktop"]` 区分宿主适用性）。
-- `crates/`：独立插件二进制、公共 MCP 运行时与协议支持 crate（`kms`、`shell`、`git-tools`、`computer-use`、`browser`、`code-search`、`memory-distill`、`remote-ipc`、`remote-host`、`plugin-mcp`、`data-workbench`、`api-client`、`doc-studio`、`diagram-studio`、`security-guard`、`infra-ops`、`repo-insights`、`session-insights`、`forge-ops`、`qa-bench`）。
+- `crates/`：独立插件二进制、公共 MCP 运行时与协议支持 crate（`kms`、`shell`、`git-tools`、`computer-use`、`browser`、`code-search`、`memory-distill`、`remote-ipc`、`remote-host`、`plugin-mcp`、`data-workbench`、`api-client`、`doc-studio`、`diagram-studio`、`security-guard`、`infra-ops`、`repo-insights`、`session-insights`、`forge-ops`、`qa-bench`、`safety-net`、`output-compactor`、`openwiki`、`spec-review`、`web-research`）。
 - `wit/`：`zhuye:plugin` WASM 组件 WIT 接口定义，供 `plugins/plugin-demo/wasm` 独立编译。
 - `scripts/`：统一插件构建与多架构打包脚本（`package_plugin.sh`、`build_plugin.sh`、`build_*_plugin.sh`）、批量发布编排与单作业发布器（`plan_batch_release.py`、`publish_batch_releases.py`）、目录同步器（`sync_catalog.py`）、变更探测器（`detect_changed_plugins.py`）与校验汇总（`merge_release_checksums.py`）。
 - `plugins-index.json`：由 `scripts/sync_catalog.py` 自动生成的机器可读目录索引（已纳入 `.agents-map.json` 排除项，不参与治理发现），随浮动 `catalog` tag 对外发布。

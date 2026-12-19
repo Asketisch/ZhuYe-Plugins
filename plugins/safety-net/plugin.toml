@@ -1,0 +1,56 @@
+# Safety Net —— 高危命令与敏感凭据读取 PreToolUse 防护网
+name = "safety-net"
+version = "0.1.0"
+description = "结构化 Shell 解析的 PreToolUse 防护网：在 bash/delete/read 执行前拦截破坏性 git/fs/db/infra 操作与敏感凭据读取，附带安全替代建议与审计日志"
+license = "Apache-2.0"
+keywords = ["safety", "guard", "hook", "git", "bash", "secrets", "audit"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+hooks = "./hooks/hooks.json"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "safety-net-panel", slot = "extension_center", label = "高危命令安全防护网", description = "PreToolUse 拦截破坏性 git/rm/sql/infra 命令与敏感文件读取，并提供安全替代方案", command = "/safety-net" },
+    { id = "safety-net-audit", slot = "telemetry_tab", label = "Safety Net 拦截审计", description = "查看近期被阻止或警告的高危工具调用统计", command = "/safety-net" }
+]
+
+[user_config.mode]
+type = "string"
+title = "防护模式（standard / strict / warn / off）"
+description = "standard（默认）：拦截明显破坏性命令与敏感凭据读取；strict：额外对 eval/sh -c 与非缓存目录 rm -rf 触发人工确认；warn：仅提醒不阻断；off：关闭"
+default = "standard"
+
+[user_config.protect_secret_reads]
+type = "boolean"
+title = "保护敏感凭据文件免被读取"
+description = "阻止读取或上传 .env（排除 .env.example）、SSH 私钥、.aws/credentials、.kube/config、.npmrc 等敏感文件"
+default = true
+
+[user_config.allow_force_push_feature_branch]
+type = "boolean"
+title = "允许强推明确的非受保护特性分支"
+description = "默认 false；开启后仍严禁强推 main/master/prod/release/* 或无目标分支的 bare git push -f"
+default = false
+
+[user_config.extra_block_rules]
+type = "string"
+title = "额外自定义拦截模式（逗号分隔）"
+description = "支持正则或子串匹配（如 prod-db,migrate:reset）"
+default = ""
+
+[user_config.allow_patterns]
+type = "string"
+title = "豁免规则 ID 或命令片段（逗号分隔）"
+description = "例如 git.branch-delete-force 或受控脚本白名单片段"
+default = ""
+
+[user_config.audit_log]
+type = "boolean"
+title = "记录拦截审计日志"
+description = "将命中规则与脱敏预览写入 $ZHUYE_HOME/safety-net/audit.jsonl"
+default = true

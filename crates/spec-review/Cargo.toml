@@ -1,0 +1,29 @@
+[package]
+name = "spec-review"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 规格驱动开发（SDD/ADR）、交互式计划/Diff 批注报告（HTML/Markdown）与极简代码重构审计 MCP 插件"
+
+[lib]
+name = "zhuye_spec_review"
+
+[[bin]]
+name = "zhuye-spec-review-server"
+path = "src/bin/zhuye-spec-review-server.rs"
+
+[dependencies]
+chrono = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

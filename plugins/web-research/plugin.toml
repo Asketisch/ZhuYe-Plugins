@@ -1,0 +1,55 @@
+# Web Research —— 免 Key 多源网络研究与离线现代 Web 标准指南插件
+name = "web-research"
+version = "0.1.0"
+description = "SSRF 防护+本地缓存的洁净网页提取、RSS/Atom/Sitemap/llms.txt 解析、YouTube 字幕提取、arXiv/Wikipedia/crates.io/npm/PyPI/GitHub 查询、PDF 检查及离线现代 Web 平台最佳实践指南"
+license = "Apache-2.0"
+keywords = ["web", "research", "youtube", "rss", "arxiv", "pdf", "modern-web", "baseline"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "web-research-panel", slot = "extension_center", label = "网络研究与现代 Web 指南", description = "免 Key 抓取洁净网页/YouTube 字幕/论文/包元数据，内置离线现代 Web 标准指南库", command = "/research" },
+    { id = "web-research-guide", slot = "composer_menu", label = "查询现代 Web 标准", description = "离线检索 Container Queries / Popover / Dialog / INP / CSP 等最佳实践", command = "/web-guide" }
+]
+
+[user_config.allow_network]
+type = "boolean"
+title = "允许联网抓取公开网页与知识源"
+description = "关闭后仍可离线使用 PDF 检查与 modern-web 指南检索"
+default = true
+
+[user_config.cache_ttl_minutes]
+type = "number"
+title = "本地缓存 TTL（分钟）"
+description = "缓存成功响应至 $ZHUYE_HOME/web-research/cache（0 表示禁用，上限 1440）"
+default = 60
+min = 0
+max = 1440
+
+[user_config.timeout_secs]
+type = "number"
+title = "单次 HTTP 请求超时秒数"
+description = "范围 3..=60 秒"
+default = 20
+min = 3
+max = 60
+
+[user_config.max_response_mb]
+type = "number"
+title = "单次响应体大小上限（MiB）"
+description = "防止超大页面耗尽内存（1..=20 MiB）"
+default = 5
+min = 1
+max = 20
+
+[user_config.allow_private_urls]
+type = "boolean"
+title = "允许访问内网/回环 URL"
+description = "默认 false（强制 SSRF 黑名单 + DNS 钉定 + 逐跳重定向校验）"
+default = false

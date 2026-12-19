@@ -27,6 +27,11 @@ members = [
     "crates/session-insights",
     "crates/forge-ops",
     "crates/qa-bench",
+    "crates/safety-net",
+    "crates/output-compactor",
+    "crates/openwiki",
+    "crates/spec-review",
+    "crates/web-research",
 ]
 
 [workspace.package]

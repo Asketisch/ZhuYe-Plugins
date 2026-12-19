@@ -1,0 +1,32 @@
+[package]
+name = "openwiki"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 自动化增量代码库 Wiki 生成、依赖拓扑 Mermaid 图、漂移校验与 AGENTS.md 导航导出 MCP 插件"
+
+[lib]
+name = "zhuye_openwiki"
+
+[[bin]]
+name = "zhuye-openwiki-server"
+path = "src/bin/zhuye-openwiki-server.rs"
+
+[dependencies]
+chrono = { workspace = true }
+globset = { workspace = true }
+hex = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+walkdir = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

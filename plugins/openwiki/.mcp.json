@@ -1,0 +1,6 @@
+{
+  "openwiki": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-openwiki-server",
+    "timeout_secs": 30
+  }
+}

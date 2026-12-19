@@ -1,0 +1,62 @@
+# Output Compactor —— 工具输出智能压缩与 SQLite FTS5 BM25 检索沙箱
+name = "output-compactor"
+version = "0.1.0"
+description = "基于 PostToolUse rewrite_tool_output 的工具输出多阶段压缩（保留错误/失败与统计）、SQLite FTS5 本地检索沙箱与 Token 节省账本"
+license = "Apache-2.0"
+keywords = ["context", "compression", "fts5", "bm25", "tokens", "rtk", "hook"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+hooks = "./hooks/hooks.json"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "output-compactor-panel", slot = "extension_center", label = "上下文压缩与 FTS5 沙箱", description = "自动压缩冗长 bash 输出并归档至本地 SQLite FTS5，按需 BM25 检索节省 Token", command = "/context-compact" },
+    { id = "output-compactor-stats", slot = "telemetry_tab", label = "Token 压缩节省账本", description = "查看各命令类别的字节/Token 节省统计", command = "/context-compact" }
+]
+
+[user_config.mode]
+type = "string"
+title = "压缩 Hook 模式（compact / observe / off）"
+description = "compact（默认）：自动通过 rewrite_tool_output 精简大体积 bash 输出并归档原文；observe：仅统计与归档不改写；off：关闭"
+default = "compact"
+
+[user_config.min_compress_bytes]
+type = "number"
+title = "触发压缩最小字节数"
+description = "低于此阈值的工具输出保持原样（128..=1048576）"
+default = 1200
+min = 128
+max = 1048576
+
+[user_config.max_output_lines]
+type = "number"
+title = "压缩后目标行数上限"
+description = "保留头尾及关键错误锚点的最大行数预算（20..=2000）"
+default = 120
+min = 20
+max = 2000
+
+[user_config.archive_raw_to_fts]
+type = "boolean"
+title = "将压缩前原文归档至 FTS5 沙箱"
+description = "开启后 Agent 可通过 ctx_search / ctx_get_chunk 精准找回被折叠的任意细节"
+default = true
+
+[user_config.retention_days]
+type = "number"
+title = "FTS5 归档默认保留天数"
+description = "ctx_prune 默认清理早于该天数的历史文档（1..=365）"
+default = 14
+min = 1
+max = 365
+
+[user_config.preserve_errors]
+type = "boolean"
+title = "通用截断时保留错误锚点行"
+description = "在长日志中自动提取 error/failed/panic/traceback/exit status 关键行"
+default = true

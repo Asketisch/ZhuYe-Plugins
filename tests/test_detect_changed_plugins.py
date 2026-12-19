@@ -47,10 +47,15 @@ class ChangedPluginsAndMatrixTest(unittest.TestCase):
                 "doc-studio",
                 "forge-ops",
                 "infra-ops",
+                "openwiki",
+                "output-compactor",
                 "qa-bench",
                 "repo-insights",
+                "safety-net",
                 "security-guard",
                 "session-insights",
+                "spec-review",
+                "web-research",
             ],
         )
 

@@ -15,10 +15,10 @@ import sync_catalog  # noqa: E402
 
 
 class CatalogSyncTest(unittest.TestCase):
-    def test_catalog_loads_all_27_plugins_with_explicit_hosts(self) -> None:
+    def test_catalog_loads_all_32_plugins_with_explicit_hosts(self) -> None:
         repo_cfg, entries = sync_catalog.load_validated_catalog(ROOT)
         self.assertEqual(repo_cfg.get("github"), "Asketisch/ZhuYe-Plugins")
-        self.assertEqual(len(entries), 27)
+        self.assertEqual(len(entries), 32)
 
         by_dir = {e["dir"]: e for e in entries}
         # Shared plugins
@@ -39,6 +39,11 @@ class CatalogSyncTest(unittest.TestCase):
             "session-insights",
             "forge-ops",
             "qa-bench",
+            "safety-net",
+            "output-compactor",
+            "openwiki",
+            "spec-review",
+            "web-research",
             "plugin-demo",
         ):
             self.assertEqual(by_dir[name]["hosts"], ["cli", "desktop"])

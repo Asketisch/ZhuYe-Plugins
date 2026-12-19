@@ -614,6 +614,198 @@
       ]
     },
     {
+      "dir": "safety-net",
+      "name": "safety-net",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "高危 Bash/Git/FS/DB 命令与敏感凭据读取 PreToolUse 防护网（含安全替代建议与审计）",
+      "short_en": "PreToolUse guardrail for destructive bash/git/fs/db commands & secret reads with alternatives",
+      "summary_zh": "结构化 Shell 解析（解包 sudo/env/sh -c/$(...)）拦截破坏性 git/rm/sql/docker/kubectl/curl|sh 命令与敏感凭据读取，附安全替代方案、项目策略覆写与审计日志（支持 CLI 与 Desktop）",
+      "summary_en": "Structural shell parser blocking destructive git/rm/sql/infra commands & secret file reads with safe alternatives, project overrides & audit logs (CLI & Desktop)",
+      "release_tag": "safety-net-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-safety-net-server",
+        "zhuye-safety-hook"
+      ],
+      "assets": [
+        "zhuye-plugin-safety-net-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-safety-net-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-safety-net-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-safety-net-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-safety-net-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-safety-net-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-safety-net-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-safety-net-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "output-compactor",
+      "name": "output-compactor",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "工具输出智能压缩（PostToolUse rewrite_tool_output）+ SQLite FTS5 BM25 沙箱 + Token 账本",
+      "short_en": "Tool output compaction hook (rewrite_tool_output) + SQLite FTS5 BM25 sandbox & token ledger",
+      "summary_zh": "在 bash 返回后自动剥离 ANSI/进度噪声并按命令类型精简输出（完整保留失败与错误锚点），原始全文归档本地 SQLite FTS5 供 BM25 检索，并记录节省 Token 账本（支持 CLI 与 Desktop）",
+      "summary_en": "Compacts verbose bash output via PostToolUse rewrite_tool_output while keeping errors, archives raw output to SQLite FTS5 (BM25 search) & tracks token savings (CLI & Desktop)",
+      "release_tag": "output-compactor-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-output-compactor-server",
+        "zhuye-compact-hook"
+      ],
+      "assets": [
+        "zhuye-plugin-output-compactor-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-output-compactor-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-output-compactor-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-output-compactor-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-output-compactor-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-output-compactor-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-output-compactor-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-output-compactor-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "openwiki",
+      "name": "openwiki",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "增量代码库 Wiki 自动生成、依赖 Mermaid 图、死链校验、BM25 检索与 AGENTS.md 导航导出",
+      "short_en": "Incremental codebase wiki generator, Mermaid dependency graph, link lint, BM25 & AGENTS snippet",
+      "summary_zh": "纯 Rust 扫描多语言仓库并增量生成 `.zhuye/wiki/` 文档（语言/公开符号/依赖拓扑 Mermaid 图/环境变量索引），保留 BEGIN:NOTES 人工笔记并支持漂移/死链校验与 BM25 检索（支持 CLI 与 Desktop）",
+      "summary_en": "Pure-Rust incremental `.zhuye/wiki/` generator with symbol & env indexes, Mermaid dependency graphs, drift/link linting, BM25 search & AGENTS.md snippet export (CLI & Desktop)",
+      "release_tag": "openwiki-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-openwiki-server"
+      ],
+      "assets": [
+        "zhuye-plugin-openwiki-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-openwiki-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-openwiki-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-openwiki-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-openwiki-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-openwiki-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-openwiki-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-openwiki-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "spec-review",
+      "name": "spec-review",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "SDD 规格包与 ADR、Plannotator 风格计划/Diff 批注报告（HTML/Markdown）与极简审计",
+      "short_en": "SDD specs/ADR, line-anchored plan/diff annotations (HTML/MD export) & diff simplify audit",
+      "summary_zh": "管理 `.zhuye/specs/` 需求↔任务追踪与 ADR 记录，支持行锚点批注并导出回喂指令与离线 HTML 审阅报告，另附极简 diff 去膨胀审计（支持 CLI 与 Desktop）",
+      "summary_en": "Manages `.zhuye/specs/` REQ↔task traceability & ADRs, line-anchored plan/diff annotations (Markdown feedback + offline HTML report) & minimalist diff audit (CLI & Desktop)",
+      "release_tag": "spec-review-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-spec-review-server"
+      ],
+      "assets": [
+        "zhuye-plugin-spec-review-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-spec-review-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-spec-review-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-spec-review-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-spec-review-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-spec-review-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-spec-review-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-spec-review-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
+      "dir": "web-research",
+      "name": "web-research",
+      "version": "0.1.0",
+      "kind": "binary-release",
+      "hosts": [
+        "cli",
+        "desktop"
+      ],
+      "short_zh": "免 Key 多源研究（洁净网页/Feed/YouTube 字幕/arXiv/包源/PDF）与离线现代 Web 标准指南",
+      "short_en": "Keyless web research (clean MD/RSS/YouTube/arXiv/packages/PDF) & offline modern web guides",
+      "summary_zh": "SSRF 防护+DNS 钉定+本地缓存的网页正文提取、RSS/Atom/Sitemap/llms.txt 解析、YouTube 字幕提取、arXiv/Wikipedia/crates/npm/PyPI/GitHub 查询、PDF 检查及 18 篇离线现代 Web 标准指南（支持 CLI 与 Desktop）",
+      "summary_en": "SSRF-guarded cached web article extraction, RSS/Atom/Sitemap/llms.txt parsing, YouTube captions, arXiv/Wikipedia/registry lookups, local PDF inspection & 18 offline modern web guides (CLI & Desktop)",
+      "release_tag": "web-research-v0.1.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [
+        "zhuye-web-research-server"
+      ],
+      "assets": [
+        "zhuye-plugin-web-research-0.1.0-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-web-research-0.1.0-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-web-research-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-web-research-0.1.0-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-web-research-0.1.0-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-web-research-0.1.0-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-web-research-0.1.0-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-web-research-0.1.0-aarch64-pc-windows-msvc.zip"
+      ]
+    },
+    {
       "dir": "browser",
       "name": "browser",
       "version": "0.2.0",

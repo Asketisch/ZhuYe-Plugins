@@ -1,0 +1,6 @@
+{
+  "safety-net": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-safety-net-server",
+    "timeout_secs": 30
+  }
+}

@@ -1,0 +1,32 @@
+[package]
+name = "safety-net"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 高危 Bash/Git/FS 命令与敏感凭据读取 PreToolUse 防护网（结构化 Shell 解析 + 安全替代建议 + 审计日志）"
+
+[lib]
+name = "zhuye_safety_net"
+
+[[bin]]
+name = "zhuye-safety-net-server"
+path = "src/bin/zhuye-safety-net-server.rs"
+
+[[bin]]
+name = "zhuye-safety-hook"
+path = "src/bin/zhuye-safety-hook.rs"
+
+[dependencies]
+chrono = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
