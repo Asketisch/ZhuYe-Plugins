@@ -8,6 +8,8 @@ pub mod ws_bridge;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ws_tests;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -251,11 +253,8 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
             if serve_web_asset(
                 &mut stream,
                 peer.ip(),
-                &parsed.headers,
-                &parsed.path,
-                parsed.query.as_deref(),
+                &parsed,
                 provided_token.as_deref(),
-                parsed.keep_alive,
                 allowed,
             )
             .await

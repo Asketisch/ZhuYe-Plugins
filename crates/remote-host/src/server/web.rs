@@ -5,7 +5,7 @@ use std::net::IpAddr;
 use tokio::net::TcpStream;
 
 use super::auth::{build_auth_cookie, is_forwarded_https, json_err, query_has_token};
-use super::http::{write_http_response, write_json_response, write_redirect};
+use super::http::{ParsedHeader, write_http_response, write_json_response, write_redirect};
 
 const INDEX_HTML: &str = include_str!("web/index.html");
 const STYLE_CSS: &str = include_str!("web/style.css");
@@ -36,13 +36,15 @@ pub(super) fn is_web_shell_path(path: &str) -> bool {
 pub(super) async fn serve_web_asset(
     stream: &mut TcpStream,
     peer_ip: IpAddr,
-    headers: &[(String, String)],
-    path: &str,
-    query: Option<&str>,
+    parsed: &ParsedHeader,
     provided_token: Option<&str>,
-    keep_alive: bool,
     auth_allowed: bool,
 ) -> std::io::Result<()> {
+    let path = parsed.path.as_str();
+    let query = parsed.query.as_deref();
+    let headers = &parsed.headers;
+    let keep_alive = parsed.keep_alive;
+
     // 携带 ?token= 且已通过鉴权时立即转为 Cookie 并清除地址栏明文口令。
     if matches!(path, "/" | "/mobile" | "/mobile/")
         && auth_allowed

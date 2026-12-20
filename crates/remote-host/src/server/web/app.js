@@ -53,13 +53,16 @@ async function apiFetch(url, opts = {}) {
     headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
     ...opts,
   });
-  if (resp.status === 401) {
-    showAuthModal(true);
-    throw new Error("需要访问口令");
-  }
   const text = await resp.text();
   let json = null;
   try { json = text ? JSON.parse(text) : null; } catch (_) {}
+  if (resp.status === 401) {
+    if (url === "/mobile/api/auth") {
+      throw new Error(json?.error || "口令错误");
+    }
+    showAuthModal(true);
+    throw new Error("需要访问口令");
+  }
   if (!resp.ok) {
     throw new Error(json?.error || `HTTP ${resp.status}`);
   }
@@ -125,6 +128,9 @@ function updateChatChrome() {
   $("readonly-banner").classList.toggle("hidden", writable || !s);
   $("btn-send").disabled = !writable || !s;
   $("composer-input").disabled = !writable || !s;
+  $("btn-perm-mode").disabled = !writable || !s;
+  $("btn-compact").disabled = !writable || !s;
+  $("btn-rename").disabled = !writable || !s;
   $("btn-interrupt").classList.toggle("hidden", !(writable && state.running));
   $("btn-steer").classList.toggle("hidden", !(writable && state.running));
   if (s?.title) $("topbar-title").textContent = s.title;
