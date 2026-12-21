@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import gzip
+import json
 import os
 from pathlib import Path
 import socket
@@ -28,10 +29,12 @@ def run_e2e(ctx: E2EContext) -> None:
     with gzip.open(gz_log, "wt", encoding="utf-8") as f:
         f.write(log_text)
 
+    docker_sentinel = ctx.sandbox.tmp / "docker-stub-ran"
     docker_stub = ctx.sandbox.write_stub(
         "docker",
         (
-            "import json, sys\n"
+            "import json, pathlib, sys\n"
+            f"pathlib.Path({str(docker_sentinel)!r}).write_text('ran', encoding='utf-8')\n"
             "args = sys.argv[1:]\n"
             "if args and args[0] == 'ps':\n"
             "    print('abc123\\tweb\\tnginx:alpine\\tUp 1 min\\t80/tcp')\n"
@@ -81,9 +84,17 @@ def run_e2e(ctx: E2EContext) -> None:
                 assert a_gz["gzip"] is True and a_gz["severityCounts"]["error"] == 2, a_gz
 
                 if os.name == "nt":
-                    # Windows 只认 .exe：PATH 上的 .cmd 垫片不会被当作 docker 执行（不经 shell）
-                    docker_err = client.call_text("infra_docker_inspect", {"action": "ps"}, expect_error=True)
-                    assert "无法执行 `docker`" in docker_err, docker_err
+                    # Windows 只认 .exe：PATH 上的 .cmd 垫片不会被当作 docker 执行（不经 shell）；
+                    # 若 runner 系统目录自带真实 docker.exe，则允许返回合法空列表，但绝不可命中 .cmd 桩。
+                    res = client.call_tool("infra_docker_inspect", {"action": "ps"}, expect_error=None)
+                    txt = client.extract_text(res)
+                    assert not docker_sentinel.exists(), ".cmd docker stub must not execute on Windows"
+                    assert "abc123" not in txt, txt
+                    if res.get("isError"):
+                        assert "无法执行 `docker`" in txt, txt
+                    else:
+                        parsed = json.loads(txt)
+                        assert isinstance(parsed.get("containers"), list), parsed
                 else:
                     ps = client.call_json("infra_docker_inspect", {"action": "ps"})
                     assert ps["containers"], ps

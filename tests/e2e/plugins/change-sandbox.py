@@ -35,7 +35,15 @@ def sha256(data: bytes) -> str:
 
 
 def git(cwd: Path, *args: str) -> str:
-    res = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
+    res = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
     assert res.returncode == 0, f"git {' '.join(args)} failed: {res.stderr.strip()}"
     return res.stdout
 
@@ -221,9 +229,11 @@ def run_e2e(ctx: E2EContext) -> None:
                     (pristine / rel).parent.mkdir(parents=True, exist_ok=True)
                     (pristine / rel).write_bytes(body)
                 (pristine / "change.patch").write_bytes(patch.encode("utf-8"))
-                git(pristine, "apply", "--verbose", "--whitespace=nowarn", "change.patch")
-                assert (pristine / "a.txt").read_bytes() == b"ONE\ntwo\nthree\n"
-                assert (pristine / "new.txt").read_bytes() == b"fresh\n"
+                git(pristine, "-c", "core.autocrlf=false", "apply", "--verbose", "--whitespace=nowarn", "change.patch")
+                a_after = (pristine / "a.txt").read_bytes()
+                assert a_after == b"ONE\ntwo\nthree\n", repr(a_after)
+                new_after = (pristine / "new.txt").read_bytes()
+                assert new_after == b"fresh\n", repr(new_after)
                 assert not (pristine / "gone.txt").exists(), "the patch deletes removed files"
                 assert not (pristine / "dir").exists(), "git apply removes an emptied directory"
             written = client.call_json("shadow_export", {"output_path": "review.patch"})
@@ -276,7 +286,7 @@ def run_e2e(ctx: E2EContext) -> None:
         with ctx.open_mcp(cwd=repo) as client:
             client.initialize()
             st = client.call_json("shadow_status", {})
-            assert st["git"] == {"repo": True, "toplevel": str(repo.resolve())}, st
+            assert st["git"]["repo"] is True and Path(st["git"]["toplevel"]).resolve() == repo.resolve(), st
             assert st["change_set"] == "c-001", st
             snap = client.call_json("shadow_snapshot", {"paths": ["bash.txt", "missing.txt"]})
             assert [s["sha256"] for s in snap["snapshotted"]] == [sha256(b"working\n")], snap
