@@ -55,6 +55,8 @@ def main(argv: list[str] | None = None) -> int:
             env=env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=60,
         )
         if install.returncode != 0:
@@ -66,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
             env=env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
         )
         if listing.returncode != 0:

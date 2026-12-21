@@ -344,14 +344,9 @@ pub fn resolve_path_with_base(
     if !workspace_only {
         return Ok(candidate);
     }
-    let base_canon = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
-    let target_canon = if candidate.exists() {
-        candidate
-            .canonicalize()
-            .map_err(|e| format!("无法规范化路径 {}: {e}", candidate.display()))?
-    } else {
-        normalize_lexical(&candidate)
-    };
+    let base_canon =
+        strip_verbatim_prefix(&cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf()));
+    let target_canon = strip_verbatim_prefix(&canonicalize_with_ancestor(&candidate)?);
     if !target_canon.starts_with(&base_canon) {
         return Err(format!(
             "安全限制：路径 {} 超出当前工作区 {}（可在插件配置中关闭 workspace_only）",
@@ -360,6 +355,48 @@ pub fn resolve_path_with_base(
         ));
     }
     Ok(candidate)
+}
+
+/// 剥离 Windows `std::fs::canonicalize()` 产生的 `\\?\` 扩展前缀，避免与普通路径比较或展示失配。
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
+/// 对目标路径做规范化：不存在时回溯到最近存在的祖先目录做 `canonicalize()`，再拼回尾部组件。
+/// 这样既避免 Windows 上 `\\?\` 前缀不匹配，也能拦截父目录经软链逃出工作区后创建新文件。
+fn canonicalize_with_ancestor(candidate: &Path) -> Result<PathBuf, String> {
+    if candidate.exists() {
+        return candidate
+            .canonicalize()
+            .map_err(|e| format!("无法规范化路径 {}: {e}", candidate.display()));
+    }
+    let normalized = normalize_lexical(candidate);
+    let mut cur = normalized.as_path();
+    let mut tail = Vec::new();
+    while !cur.exists() {
+        let Some(name) = cur.file_name() else {
+            return Ok(normalized);
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = cur.parent() else {
+            return Ok(normalized);
+        };
+        cur = parent;
+    }
+    let mut resolved = cur
+        .canonicalize()
+        .map_err(|e| format!("无法规范化路径 {}: {e}", cur.display()))?;
+    for part in tail.into_iter().rev() {
+        resolved.push(part);
+    }
+    Ok(resolved)
 }
 
 fn normalize_lexical(path: &Path) -> PathBuf {
@@ -562,5 +599,43 @@ mod tests {
         let ok = resolve_path_with_base("src", false, Path::new("/Users/demo/repo"), Some(&home))
             .unwrap();
         assert_eq!(ok, PathBuf::from("/Users/demo/repo/src"));
+    }
+
+    #[test]
+    fn resolve_path_handles_nonexistent_child_and_verbatim_prefix() {
+        let ws = TempDir::new().unwrap();
+        let nested = ws.path().join("sub").join("app.db");
+        let ok = resolve_path_with_base(nested.to_str().unwrap(), true, ws.path(), None).unwrap();
+        assert_eq!(ok, nested);
+
+        let escape = ws
+            .path()
+            .join("sub")
+            .join("..")
+            .join("..")
+            .join("outside.db");
+        let err =
+            resolve_path_with_base(escape.to_str().unwrap(), true, ws.path(), None).unwrap_err();
+        assert!(err.contains("超出当前工作区"), "{err}");
+
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\D:\a\ws")),
+            PathBuf::from(r"D:\a\ws")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\UNC\srv\share\dir")),
+            PathBuf::from(r"\\srv\share\dir")
+        );
+
+        #[cfg(unix)]
+        {
+            let outside = TempDir::new().unwrap();
+            let link = ws.path().join("escape-link");
+            std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+            let evil = link.join("new-file.db");
+            let sym_err =
+                resolve_path_with_base(evil.to_str().unwrap(), true, ws.path(), None).unwrap_err();
+            assert!(sym_err.contains("超出当前工作区"), "{sym_err}");
+        }
     }
 }

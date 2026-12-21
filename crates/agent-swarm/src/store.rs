@@ -257,7 +257,7 @@ impl Store {
     /// 以工作区为根；构造时不创建任何目录。
     pub fn open(workspace: &Path) -> Self {
         Self {
-            root: workspace.join(".zhuye/swarm/runs"),
+            root: workspace.join(".zhuye").join("swarm").join("runs"),
         }
     }
 

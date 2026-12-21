@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import gzip
+import os
 from pathlib import Path
 import socket
 import sys
@@ -55,7 +56,8 @@ def run_e2e(ctx: E2EContext) -> None:
         try:
             with ctx.open_mcp(
                 config_overrides={"allow_container_mutations": False},
-                prepend_path=[docker_stub.parent],
+                extra_env={"PATH": str(docker_stub.parent)} if os.name == "nt" else None,
+                prepend_path=None if os.name == "nt" else [docker_stub.parent],
                 secrets=("supersecret123",),
             ) as client:
                 init = client.initialize()
@@ -78,11 +80,16 @@ def run_e2e(ctx: E2EContext) -> None:
                 a_gz = client.call_json("infra_log_analyze", {"file_path": str(gz_log)})
                 assert a_gz["gzip"] is True and a_gz["severityCounts"]["error"] == 2, a_gz
 
-                ps = client.call_json("infra_docker_inspect", {"action": "ps"})
-                assert ps["containers"], ps
+                if os.name == "nt":
+                    # Windows 只认 .exe：PATH 上的 .cmd 垫片不会被当作 docker 执行（不经 shell）
+                    docker_err = client.call_text("infra_docker_inspect", {"action": "ps"}, expect_error=True)
+                    assert "无法执行 `docker`" in docker_err, docker_err
+                else:
+                    ps = client.call_json("infra_docker_inspect", {"action": "ps"})
+                    assert ps["containers"], ps
 
-                insp = client.call_json("infra_docker_inspect", {"action": "inspect", "target": "web"})
-                assert "supersecret123" not in str(insp) and "SECRET_TOKEN=***" in str(insp), insp
+                    insp = client.call_json("infra_docker_inspect", {"action": "inspect", "target": "web"})
+                    assert "supersecret123" not in str(insp) and "SECRET_TOKEN=***" in str(insp), insp
 
                 # Default allow_container_mutations=false blocks restart/stop/start
                 err = client.call_text("infra_docker_action", {"action": "restart", "target": "web"}, expect_error=True)

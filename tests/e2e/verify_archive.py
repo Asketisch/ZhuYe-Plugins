@@ -245,7 +245,14 @@ def verify_archive(
                             ]
                             if strict:
                                 cmd.append("--strict")
-                            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30)
+                            proc = subprocess.run(
+                                cmd,
+                                capture_output=True,
+                                text=True,
+                                encoding="utf-8",
+                                errors="replace",
+                                timeout=timeout + 30,
+                            )
                             if sub_result.is_file():
                                 sub_obj = json.loads(sub_result.read_text(encoding="utf-8"))
                                 for item in sub_obj.get("checks", []):
