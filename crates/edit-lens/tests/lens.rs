@@ -380,6 +380,10 @@ fn fake_env(ws: &TempDir, tools: &[ToolId]) -> ToolEnv {
     let exe = env!("CARGO_BIN_EXE_zhuye-lens-faketool");
     for t in tools {
         let dest = bin.join(format!("{}{}", t.id(), std::env::consts::EXE_SUFFIX));
+        // 同一次测试中重复调用 fake_env 时避免覆盖仍在运行的 spawn-sleep 孙进程 inode（Linux 报 ETXTBSY）。
+        if dest.exists() {
+            continue;
+        }
         std::fs::copy(exe, &dest).unwrap();
         #[cfg(unix)]
         {
