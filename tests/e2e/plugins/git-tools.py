@@ -56,14 +56,7 @@ def _run_git_e2e(ctx: E2EContext, repo: Path, non_repo: Path) -> None:
                     text=True,
                     check=False,
                 ).stdout
-                cfg = subprocess.run(
-                    ["git", "config", "--list", "--show-origin"],
-                    cwd=repo,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                ).stdout
-                raise AssertionError(f"{clean_cp}\n--- log ---\n{log_stat}\n--- cfg ---\n{cfg}")
+                raise AssertionError(f"{clean_cp}\n--- log ---\n{log_stat}")
 
             (repo / "a.txt").write_text("v2\n", encoding="utf-8")
             dirty_cp = client.call_text("git_checkpoint_create", {"cwd": str(repo), "label": "e2e-snap"})

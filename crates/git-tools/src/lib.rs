@@ -5,10 +5,45 @@
 //! 不变量由集成测试锁定)。
 
 use serde_json::{Value, json};
+use std::future::Future;
 use std::path::PathBuf;
-use zhuye_git::runner::CommandRunner;
+use std::pin::Pin;
+use zhuye_git::runner::{CommandOutput, CommandRunner, WorkspaceCommand, WorkspaceCommandError};
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// 包装上游 `CommandRunner`，防止 `LocalCommandRunner::env_clear()` 后 Linux `gh`
+/// 在 `HOME` / `XDG_STATE_HOME` 均缺失时把 `.local/state/gh/device-id` 写入用户仓库 `cwd`。
+/// 目录固定指向系统临时目录，既不污染仓库也不透传宿主凭据。
+struct GhEnvGuardRunner<'a>(&'a dyn CommandRunner);
+
+impl CommandRunner for GhEnvGuardRunner<'_> {
+    fn run<'a>(
+        &'a self,
+        cmd: &'a WorkspaceCommand,
+    ) -> Pin<Box<dyn Future<Output = Result<CommandOutput, WorkspaceCommandError>> + Send + 'a>>
+    {
+        if cmd.argv.first().map(String::as_str) != Some("gh") {
+            return self.0.run(cmd);
+        }
+        let mut guarded = cmd.clone();
+        let base = std::env::temp_dir().join("zhuye-git-tools-gh");
+        let defaults = [
+            ("HOME", base.join("home")),
+            ("XDG_STATE_HOME", base.join("state")),
+            ("XDG_CONFIG_HOME", base.join("config")),
+            ("XDG_CACHE_HOME", base.join("cache")),
+        ];
+        for (key, path) in defaults {
+            if !guarded.env.iter().any(|(k, _)| k == key) {
+                guarded
+                    .env
+                    .push((key.to_string(), path.to_string_lossy().into_owned()));
+            }
+        }
+        Box::pin(async move { self.0.run(&guarded).await })
+    }
+}
 
 pub fn tools_json() -> Value {
     json!({
@@ -71,8 +106,9 @@ pub async fn dispatch_tool(params: &Value, runner: &dyn CommandRunner) -> Value 
                 if !zhuye_git::checkpoint::is_repo(&cwd) {
                     return Err(format!("{} 不是 git 仓库", cwd.display()));
                 }
-                let branch = zhuye_git::current_branch_name(runner, &cwd).await;
-                let summary = zhuye_git::status_line_git_summary(runner, &cwd).await;
+                let guarded = GhEnvGuardRunner(runner);
+                let branch = zhuye_git::current_branch_name(&guarded, &cwd).await;
+                let summary = zhuye_git::status_line_git_summary(&guarded, &cwd).await;
                 let mut out = format!(
                     "branch: {}\n",
                     branch.as_deref().unwrap_or("(detached / unknown)")
@@ -228,5 +264,93 @@ mod tests {
             local_runner().as_ref(),
         ));
         assert_eq!(r, json!({}));
+    }
+
+    #[tokio::test]
+    async fn git_branch_summary_guards_gh_env_away_from_cwd() {
+        use std::sync::{Arc, Mutex};
+
+        struct RecordingRunner(Arc<Mutex<Vec<WorkspaceCommand>>>);
+
+        impl CommandRunner for RecordingRunner {
+            fn run<'a>(
+                &'a self,
+                cmd: &'a WorkspaceCommand,
+            ) -> Pin<
+                Box<dyn Future<Output = Result<CommandOutput, WorkspaceCommandError>> + Send + 'a>,
+            > {
+                let recorded = Arc::clone(&self.0);
+                let cmd_clone = cmd.clone();
+                Box::pin(async move {
+                    let is_git_dir = cmd_clone
+                        .argv
+                        .iter()
+                        .any(|a| a == "--git-dir" || a == "--show-current");
+                    recorded.lock().unwrap().push(cmd_clone);
+                    Ok(CommandOutput {
+                        exit_code: if is_git_dir { 0 } else { 1 },
+                        stdout: if is_git_dir {
+                            "main\n".into()
+                        } else {
+                            String::new()
+                        },
+                        stderr: String::new(),
+                        truncated: false,
+                        timed_out: false,
+                    })
+                })
+            }
+        }
+
+        let dir = TempDir::new().unwrap();
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let recorder = RecordingRunner(Arc::clone(&calls));
+        let params = json!({
+            "name": "git_branch_summary",
+            "arguments": {"cwd": dir.path().to_str().unwrap()},
+        });
+        let r = handle_request("tools/call", &params, &recorder).await;
+        assert_eq!(r["isError"], false);
+
+        let recorded = calls.lock().unwrap();
+        let gh_calls: Vec<_> = recorded
+            .iter()
+            .filter(|c| c.argv.first().map(String::as_str) == Some("gh"))
+            .collect();
+        assert!(!gh_calls.is_empty(), "expected gh probe call");
+        for cmd in gh_calls {
+            for key in [
+                "HOME",
+                "XDG_STATE_HOME",
+                "XDG_CONFIG_HOME",
+                "XDG_CACHE_HOME",
+            ] {
+                let val = cmd
+                    .env
+                    .iter()
+                    .find(|(k, _)| k == key)
+                    .map(|(_, v)| v.as_str())
+                    .unwrap_or_else(|| panic!("gh call missing {key}: {:?}", cmd.env));
+                assert!(
+                    PathBuf::from(val).is_absolute() && !PathBuf::from(val).starts_with(dir.path()),
+                    "{key}={val} must be absolute and outside cwd"
+                );
+            }
+        }
+        for cmd in recorded
+            .iter()
+            .filter(|c| c.argv.first().map(String::as_str) == Some("git"))
+        {
+            assert!(
+                !cmd.env.iter().any(|(k, _)| k == "XDG_STATE_HOME"),
+                "git call should remain untouched: {:?}",
+                cmd.env
+            );
+        }
     }
 }
