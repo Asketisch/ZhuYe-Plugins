@@ -2,7 +2,16 @@
 
 <p align="center"><b>中文</b> · <a href="README.en.md">English</a></p>
 
-面向 [ZhuYe-Desktop](https://github.com/Asketisch/ZhuYe-Desktop) 的独立 **Sidecar + MCP** 远程连接扩展：提供 Tailscale P2P 同账号工作区/会话协同共享，以及 SSH 远端主机与无头 CLI 自动引导接入。洁净安装桌面端默认不安装本插件，不监听端口也不发起局域网探测。
+面向 [ZhuYe-Desktop](https://github.com/Asketisch/ZhuYe-Desktop) 的独立 **Sidecar + MCP** 远程连接扩展：提供 Tailscale P2P 同账号工作区/会话协同共享、**移动端 Web 会话控制界面（PWA + 二维码）**，以及 SSH 远端主机与无头 CLI 自动引导接入。洁净安装桌面端默认不安装本插件，不监听端口也不发起局域网探测。
+
+## 移动端 Web 会话控制（Tailscale）
+
+启用 `remote-connect` 后，默认随 `4732` 端口同步开启零构建移动端网页端（`http://<tailscale-ip-or-dns>:4732/mobile`，可在 `plugin.toml` 或桌面端「远程连接」页通过 `enable_mobile_web` 开关控制）：
+
+- **实时会话**：挂载 Desktop 前台/后台活跃会话（断连或 `Op::Shutdown` 不影响桌面主会话），支持在途流式输出恢复、发送消息、运行中引导（Steer）、中断与压缩/重命名。
+- **审批与问答**：工具/Hook/Plan 审批、`AskUserQuestion` 多选题、`AskUserInput` 自由文本与 MCP Elicitation。
+- **工作区与终端**：文件浏览/编辑、全文搜索、Git 状态/Diff/暂存/提交，以及交互式 PTY 终端（写操作与终端受 `allow_remote_write` 实时门控）。
+- **鉴权与安全**：`same-user-auto` 下仅放行同 Tailscale 账号设备（非 Tailnet 来源连静态页也返回 `403`）；`same-user-plus-token` / `token-only` 下经 `HttpOnly; SameSite=Strict` Cookie 交换与 `Origin == Host` 同源 CSRF/CSWSH 防护。如需 HTTPS PWA 安装或语音听写，可选执行：`tailscale serve --bg 4732`。
 
 ## 下载与安装
 
@@ -12,14 +21,14 @@
 ### 平台归档直链
 
 <!-- BEGIN:PLUGIN_DOWNLOADS_ZH -->
-| 平台 | 架构 | 格式 | 下载链接（当前独立 Tag `remote-connect-v0.1.2`） |
+| 平台 | 架构 | 格式 | 下载链接（当前独立 Tag `remote-connect-v0.1.3`） |
 |---|---|---|---|
-| macOS | Apple Silicon (`arm64`) | `.tar.gz` | [📦 下载](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.2/zhuye-plugin-remote-connect-0.1.2-aarch64-apple-darwin.tar.gz) |
-| macOS | Intel (`x86_64`) | `.tar.gz` | [📦 下载](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.2/zhuye-plugin-remote-connect-0.1.2-x86_64-apple-darwin.tar.gz) |
-| Linux | `x86_64` | `.tar.gz` | [📦 下载](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.2/zhuye-plugin-remote-connect-0.1.2-x86_64-unknown-linux-gnu.tar.gz) |
-| Linux | `arm64` (`aarch64`) | `.tar.gz` | [📦 下载](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.2/zhuye-plugin-remote-connect-0.1.2-aarch64-unknown-linux-gnu.tar.gz) |
-| Windows | `x86_64` | `.tar.gz` / `.zip` | [📦 .tar.gz](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.2/zhuye-plugin-remote-connect-0.1.2-x86_64-pc-windows-msvc.tar.gz) · [.zip](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.2/zhuye-plugin-remote-connect-0.1.2-x86_64-pc-windows-msvc.zip) |
-| Windows | `arm64` | `.tar.gz` / `.zip` | [📦 .tar.gz](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.2/zhuye-plugin-remote-connect-0.1.2-aarch64-pc-windows-msvc.tar.gz) · [.zip](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.2/zhuye-plugin-remote-connect-0.1.2-aarch64-pc-windows-msvc.zip) |
+| macOS | Apple Silicon (`arm64`) | `.tar.gz` | [📦 下载](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.3/zhuye-plugin-remote-connect-0.1.3-aarch64-apple-darwin.tar.gz) |
+| macOS | Intel (`x86_64`) | `.tar.gz` | [📦 下载](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.3/zhuye-plugin-remote-connect-0.1.3-x86_64-apple-darwin.tar.gz) |
+| Linux | `x86_64` | `.tar.gz` | [📦 下载](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.3/zhuye-plugin-remote-connect-0.1.3-x86_64-unknown-linux-gnu.tar.gz) |
+| Linux | `arm64` (`aarch64`) | `.tar.gz` | [📦 下载](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.3/zhuye-plugin-remote-connect-0.1.3-aarch64-unknown-linux-gnu.tar.gz) |
+| Windows | `x86_64` | `.tar.gz` / `.zip` | [📦 .tar.gz](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.3/zhuye-plugin-remote-connect-0.1.3-x86_64-pc-windows-msvc.tar.gz) · [.zip](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.3/zhuye-plugin-remote-connect-0.1.3-x86_64-pc-windows-msvc.zip) |
+| Windows | `arm64` | `.tar.gz` / `.zip` | [📦 .tar.gz](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.3/zhuye-plugin-remote-connect-0.1.3-aarch64-pc-windows-msvc.tar.gz) · [.zip](https://github.com/Asketisch/ZhuYe-Plugins/releases/download/remote-connect-v0.1.3/zhuye-plugin-remote-connect-0.1.3-aarch64-pc-windows-msvc.zip) |
 <!-- END:PLUGIN_DOWNLOADS_ZH -->
 
 ## 本地源码构建

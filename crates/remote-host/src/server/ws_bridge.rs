@@ -9,7 +9,7 @@ use tokio::net::TcpStream;
 use tokio::sync::broadcast;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
-use zhuye_protocol::{Event, Submission};
+use zhuye_protocol::{Event, Op, Submission};
 use zhuye_remote_ipc::{HostReverseReq, HostReverseResp};
 
 use crate::p2p::pty_client::WsPtyFrame;
@@ -49,6 +49,18 @@ impl WsRelayHub {
     }
 }
 
+/// 当 `allow_remote_write = false` 时仅放行只读查询类 `Op`（白名单，防漏网写操作）。
+pub fn is_readonly_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::QueryPendingInteractions
+            | Op::QuerySubagents { .. }
+            | Op::QuerySideChannels { .. }
+            | Op::QueryPlugins
+            | Op::QueryGuardStats
+    )
+}
+
 async fn send_ws_json(ws: &mut WebSocketStream<TcpStream>, val: &impl serde::Serialize) -> bool {
     let Ok(txt) = serde_json::to_string(val) else {
         return false;
@@ -56,7 +68,7 @@ async fn send_ws_json(ws: &mut WebSocketStream<TcpStream>, val: &impl serde::Ser
     ws.send(Message::Text(txt.into())).await.is_ok()
 }
 
-/// 驱动入站 `/v1/ws/session` 会话流（通过 `HostReverseReq::HostedSession*` 委托宿主线程）。
+/// 驱动入站 `/v1/ws/session` 会话流（支持挂载 Desktop 实时会话或打开独立托管线程）。
 pub async fn handle_ws_session(
     mut ws: WebSocketStream<TcpStream>,
     state: SidecarState,
@@ -77,19 +89,22 @@ pub async fn handle_ws_session(
         .get("workspace")
         .map(|s| s.trim_matches(['\r', '\n', '\0']).to_string())
         .unwrap_or_default();
-    if workspace.trim().is_empty() {
+    let sid = query
+        .get("session_id")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let live_attach = query
+        .get("live")
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    if workspace.trim().is_empty() && !(live_attach && sid.is_some()) {
         let _ = send_ws_json(
             &mut ws,
-            &serde_json::json!({ "error": "workspace query param required" }),
+            &serde_json::json!({ "error": "workspace query param required (or session_id with live=1)" }),
         )
         .await;
         let _ = ws.close(None).await;
         return;
     }
-    let sid = query
-        .get("session_id")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
 
     let stream_id = NEXT_STREAM_ID.fetch_add(1, Ordering::Relaxed);
     let mut rx = hub.session_events_tx.subscribe();
@@ -149,18 +164,42 @@ pub async fn handle_ws_session(
             inbound = ws.next() => match inbound {
                 Some(Ok(Message::Text(txt))) => {
                     if let Ok(sub) = serde_json::from_str::<Submission>(&txt) {
-                        if !cfg.allow_remote_write && matches!(sub.op, zhuye_protocol::Op::UserInput { .. }) {
+                        // 实时读取最新配置：Desktop 关闭允许写入后立即对已建连会话生效。
+                        let live_cfg = state.config();
+                        if !live_cfg.allow_remote_write && !is_readonly_op(&sub.op) {
+                            let ev = Event {
+                                id: sub.id,
+                                seq: 0,
+                                msg: zhuye_protocol::EventMsg::Error(zhuye_protocol::ErrorEvent {
+                                    code: "remote_write_disabled".into(),
+                                    message: "当前桌面端已关闭远程写入与交互权限".into(),
+                                    details: None,
+                                }),
+                            };
+                            if !send_ws_json(&mut ws, &ev).await {
+                                break;
+                            }
                             continue;
                         }
-                        if state
+                        if let Err(err) = state
                             .call_host(HostReverseReq::HostedSessionSubmit {
                                 stream_id,
                                 submission: Box::new(sub),
                             })
                             .await
-                            .is_err()
                         {
-                            break;
+                            let ev = Event {
+                                id: zhuye_protocol::EVENT_ID_NONE.to_string(),
+                                seq: 0,
+                                msg: zhuye_protocol::EventMsg::Error(zhuye_protocol::ErrorEvent {
+                                    code: "remote_submit_failed".into(),
+                                    message: err,
+                                    details: None,
+                                }),
+                            };
+                            if !send_ws_json(&mut ws, &ev).await {
+                                break;
+                            }
                         }
                     }
                 }
@@ -241,6 +280,16 @@ pub async fn handle_ws_pty(
             },
             inbound = ws.next() => match inbound {
                 Some(Ok(Message::Text(txt))) => {
+                    if !state.config().allow_remote_write {
+                        let _ = send_ws_json(
+                            &mut ws,
+                            &WsPtyFrame::Error {
+                                msg: "remote PTY write disabled by host".into(),
+                            },
+                        )
+                        .await;
+                        break;
+                    }
                     if let Ok(frame) = serde_json::from_str::<WsPtyFrame>(&txt) {
                         match frame {
                             WsPtyFrame::Input { data_b64 } => {

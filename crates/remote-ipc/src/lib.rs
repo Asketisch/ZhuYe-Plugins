@@ -7,6 +7,7 @@ pub mod codec;
 pub mod protocol;
 #[cfg(test)]
 mod protocol_tests;
+pub mod qr;
 pub mod types_ssh;
 pub mod types_tailscale;
 
@@ -17,6 +18,7 @@ pub use protocol::{
     HostPushEvent, HostReverseReq, HostReverseResp, HostToRemoteMsg, RemoteToHostMsg,
     SidecarPushEvent, SidecarRequest, SidecarResponse, WorkspaceRpcKind,
 };
+pub use qr::{QrMatrix, encode_qr};
 pub use types_ssh::{
     BootstrapStrategy, CliArchiveKind, CliPinPolicy, CliTargetPlatform, DownloadAccelSnapshot,
     HostKeyCheckOutcome, HostKeyFingerprint, PtyEventDto, RemoteConnectStage,
@@ -25,10 +27,10 @@ pub use types_ssh::{
     is_cli_version_compatible, parse_cli_version_output,
 };
 pub use types_tailscale::{
-    DEFAULT_DAEMON_PORT, DiscoveredTailscalePeer, RemoteConfig, RemoteStatus, RemoteTransportKind,
-    SharedWorkspaceEntry, TAILSCALE_BIN_ENV, TailscaleMeshDiscovery, TailscalePeerDevice,
-    TailscalePeerEndpoint, TailscalePeerIdentity, TailscaleStatus, TailscaleTrustMode,
-    TailscaleUserProfile, parse_tailscale_peer_key, tailscale_peer_key,
+    DEFAULT_DAEMON_PORT, DiscoveredTailscalePeer, LiveSessionSummary, RemoteConfig, RemoteStatus,
+    RemoteTransportKind, SharedWorkspaceEntry, TAILSCALE_BIN_ENV, TailscaleMeshDiscovery,
+    TailscalePeerDevice, TailscalePeerEndpoint, TailscalePeerIdentity, TailscaleStatus,
+    TailscaleTrustMode, TailscaleUserProfile, parse_tailscale_peer_key, tailscale_peer_key,
 };
 
 #[cfg(test)]
