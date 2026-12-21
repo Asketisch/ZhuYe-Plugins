@@ -1,0 +1,44 @@
+[package]
+name = "edit-lens"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 对标 pi-lens 的编辑后即时诊断插件（PostToolUse 钩子、零依赖内置检查、项目已装 linter / formatter 桥接、基线去重）"
+
+[lib]
+name = "zhuye_edit_lens"
+
+[[bin]]
+name = "zhuye-edit-lens-server"
+path = "src/bin/zhuye-edit-lens-server.rs"
+
+[[bin]]
+name = "zhuye-lens-hook"
+path = "src/bin/zhuye-lens-hook.rs"
+
+# 仅测试使用的外部工具替身，需显式开启 feature 才会构建。
+[[bin]]
+name = "zhuye-lens-faketool"
+path = "src/bin/zhuye-lens-faketool.rs"
+required-features = ["test-tools"]
+
+[features]
+test-tools = []
+
+[dependencies]
+chrono = { workspace = true }
+globset = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+
+[dev-dependencies]
+edit-lens = { path = ".", features = ["test-tools"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

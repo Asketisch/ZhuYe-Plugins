@@ -1,0 +1,6 @@
+{
+  "change-sandbox": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-change-sandbox-server",
+    "timeout_secs": 30
+  }
+}

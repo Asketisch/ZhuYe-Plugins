@@ -1,0 +1,9 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "write", "hooks": [{ "type": "command", "command": "${PLUGIN_ROOT}/bin/zhuye-lens-hook", "timeout": 10 }] },
+      { "matcher": "edit", "hooks": [{ "type": "command", "command": "${PLUGIN_ROOT}/bin/zhuye-lens-hook", "timeout": 10 }] },
+      { "matcher": "notebook_edit", "hooks": [{ "type": "command", "command": "${PLUGIN_ROOT}/bin/zhuye-lens-hook", "timeout": 10 }] }
+    ]
+  }
+}

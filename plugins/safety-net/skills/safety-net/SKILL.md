@@ -1,5 +1,5 @@
 ---
-name: safety-guard
+name: safety-net
 description: 执行高危 shell/git/数据库/基础设施命令前进行安全预检与替代方案规划；与 safety-net PreToolUse Hook 协同保护工作区与凭据文件。
 triggers:
   - safety-net

@@ -1,0 +1,40 @@
+# Dev Flow —— 对标 grill-me / grill-with-docs / handoff 的开发流程插件
+name = "dev-flow"
+version = "0.1.0"
+description = "对标 grill-me、grill-with-docs 与 handoff：动手之前把需求访谈记成台账（按任务类型的维度清单、含糊回答拦截、引文溯源、就绪闸门），上下文快用完时用带证据的进度记录生成交接文档"
+license = "Apache-2.0"
+keywords = ["requirements", "interview", "grill", "handoff", "checklist", "readiness", "context", "workflow"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "dev-flow-panel", slot = "extension_center", label = "需求访谈 (Flow)", description = "查看各主题的访谈覆盖情况与就绪状态，并生成需求简报或交接文档", command = "/flow" }
+]
+
+[user_config.allow_vague]
+type = "boolean"
+title = "放行含糊的回答"
+description = "默认拒绝「随便」「TBD」这类回答并要求回去问清楚；打开后照常记录，但会标记 vague"
+default = false
+
+[user_config.min_answer_chars]
+type = "number"
+title = "回答至少要有多少个有效字符"
+description = "去掉含糊词、标点与空白之后的长度；范围 2..=80"
+default = 8
+min = 2
+max = 80
+
+[user_config.max_notes]
+type = "number"
+title = "单个主题最多保留的进度记录数"
+description = "达到上限后拒绝新的记录；范围 10..=20000"
+default = 2000
+min = 10
+max = 20000

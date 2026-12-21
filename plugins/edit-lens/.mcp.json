@@ -1,0 +1,6 @@
+{
+  "edit-lens": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-edit-lens-server",
+    "timeout_secs": 30
+  }
+}

@@ -1,7 +1,5 @@
 {
-  "mcpServers": {
-    "session_insights": {
-      "command": "${PLUGIN_ROOT}/bin/zhuye-session-insights-server"
-    }
+  "session_insights": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-session-insights-server"
   }
 }

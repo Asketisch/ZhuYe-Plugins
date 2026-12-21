@@ -1,0 +1,42 @@
+# Agent Swarm —— 对标 pi-subagents 家族的子代理协作插件
+name = "agent-swarm"
+version = "0.1.0"
+description = "对标 pi-subagents 的子代理协作层：六角色简报生成、报告账本校验、多评审共识合并（N/M 位提出、分歧保留）与证据式完工核验，状态以 JSON 存放在工作区"
+license = "Apache-2.0"
+keywords = ["subagents", "swarm", "delegation", "review", "consensus", "oracle", "verification"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "agent-swarm-tab", slot = "telemetry_tab", label = "子代理协作看板", description = "查看简报待办、报告状态、合并共识与证据核验结果", command = "/swarm status" }
+]
+
+[user_config.max_parallel]
+type = "number"
+title = "单个运行默认的并发上限"
+description = "同时处于待完成状态的简报数上限（1..=32）；可在创建运行时覆盖"
+default = 4
+min = 1
+max = 32
+
+[user_config.digest_max_kb]
+type = "number"
+title = "swarm_merge 摘要正文的字节上限（KiB）"
+description = "超过后在行边界截断，完整清单落盘到 merge.json（2..=64）"
+default = 12
+min = 2
+max = 64
+
+[user_config.keep_runs]
+type = "number"
+title = "保留的运行数量"
+description = "超出后创建新运行时删除最旧的运行（2..=500）"
+default = 50
+min = 2
+max = 500

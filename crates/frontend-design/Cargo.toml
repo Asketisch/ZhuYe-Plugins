@@ -1,0 +1,28 @@
+[package]
+name = "frontend-design"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 对标 frontend-design / ui-taste / web-design-guidelines 的界面设计插件（设计计划、模板化信号与可访问性审计、设计令牌、对比度）"
+
+[lib]
+name = "zhuye_frontend_design"
+
+[[bin]]
+name = "zhuye-frontend-design-server"
+path = "src/bin/zhuye-frontend-design-server.rs"
+
+[dependencies]
+globset = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

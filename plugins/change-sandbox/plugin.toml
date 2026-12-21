@@ -1,0 +1,55 @@
+# Change Sandbox —— 对标 pi-deltabox 的变更沙箱插件
+name = "change-sandbox"
+version = "0.1.0"
+description = "对标 pi-deltabox：写 / 删之前先留影，会话内的每次改动进入时间线，不依赖 git 也能 diff / undo / 导出补丁；可只提交当前变更集，按会话隔离并带存储上限"
+license = "Apache-2.0"
+keywords = ["sandbox", "shadow", "undo", "diff", "checkpoint", "rollback", "pre-tool-use", "hook"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+hooks = "./hooks/hooks.json"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "change-sandbox-panel", slot = "extension_center", label = "变更沙箱 (Shadow)", description = "查看当前变更集里被改动的文件、与影子原文的差异，并还原或导出", command = "/shadow" }
+]
+
+[user_config.max_shadow_mb]
+type = "number"
+title = "单个文件留影上限（MiB）"
+description = "超过的文件只记事件、不存原文，无法还原；范围 1..=1024"
+default = 16
+min = 1
+max = 1024
+
+[user_config.max_store_mb]
+type = "number"
+title = "单个变更集的存储上限（MiB）"
+description = "超出后新文件只记事件；可用 shadow_abandon 释放；范围 1..=16384"
+default = 256
+min = 1
+max = 16384
+
+[user_config.keep_change_sets]
+type = "number"
+title = "保留的变更集数量"
+description = "超出后删除最旧的变更集及其影子；范围 1..=100"
+default = 5
+min = 1
+max = 100
+
+[user_config.exclude_globs]
+type = "string"
+title = "不留影的路径 Glob（逗号分隔，相对工作区）"
+description = "依赖目录、构建产物与版本库元数据默认已排除"
+default = "**/node_modules/**,**/.git/**,**/target/**,**/dist/**,**/build/**,**/.venv/**"
+
+[user_config.workspace_only]
+type = "boolean"
+title = "只跟踪工作区内的文件"
+description = "关闭后工作区外的文件也会留影（可还原，但不进补丁、不进提交）"
+default = true

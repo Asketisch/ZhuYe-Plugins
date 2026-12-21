@@ -1,0 +1,65 @@
+# Edit Lens —— 对标 pi-lens 的编辑后即时诊断插件
+name = "edit-lens"
+version = "0.1.0"
+description = "对标 pi-lens：每次 write / edit 后即时反馈，只注入「新出现」的诊断。零依赖内置检查（行尾、缩进、冲突标记、JSON/TOML 语法），并桥接项目已装的 prettier / biome / eslint / ruff / shellcheck / actionlint / taplo / rustfmt，带基线去重与时间预算"
+license = "Apache-2.0"
+keywords = ["lens", "lint", "diagnostics", "post-tool-use", "hook", "formatting", "prettier", "eslint"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+hooks = "./hooks/hooks.json"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "edit-lens-panel", slot = "extension_center", label = "编辑后即时诊断 (Lens)", description = "对文件运行内置检查与项目 linter，查看诊断基线与近期历史", command = "/lens" }
+]
+
+[user_config.mode]
+type = "string"
+title = "钩子模式"
+description = "inject：注入新诊断；off：关闭钩子（MCP 工具仍可用）"
+default = "inject"
+
+[user_config.timeout_secs]
+type = "number"
+title = "外部工具共享时间预算（秒）"
+description = "超时的工具被终止并记为跳过；范围 1..=60。写后钩子最多用其中 8 秒（钩子自身有 10 秒超时），lens_check 工具用完整预算"
+default = 6
+min = 1
+max = 60
+
+[user_config.typecheck]
+type = "boolean"
+title = "运行类型检查"
+description = "`tsc --noEmit` 与 `cargo check -q`，面向整个工程、耗时较长，默认关"
+default = false
+
+[user_config.auto_fix]
+type = "boolean"
+title = "写入后允许格式化器自动写回"
+description = "只运行 prettier / ruff format / rustfmt 这类格式化器，从不跑 linter 的自动修复"
+default = false
+
+[user_config.max_diagnostics]
+type = "number"
+title = "钩子注入的最大诊断条数"
+description = "超出部分只报数量，完整清单用 lens_check 查看；范围 1..=50"
+default = 8
+min = 1
+max = 50
+
+[user_config.ignore_globs]
+type = "string"
+title = "不检查的路径 Glob（逗号分隔，相对工作区）"
+description = "依赖目录、构建产物与压缩生成物默认已忽略"
+default = "**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/target/**,**/.venv/**,**/vendor/**,**/*.min.js,**/*.min.css,**/*.map"
+
+[user_config.tools]
+type = "string"
+title = "外部工具白名单（逗号分隔）"
+description = "prettier, biome, eslint, ruff, shellcheck, actionlint, taplo, rustfmt；留空表示全部已探测到的工具"
+default = ""

@@ -1,0 +1,6 @@
+{
+  "agent-swarm": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-agent-swarm-server",
+    "timeout_secs": 30
+  }
+}

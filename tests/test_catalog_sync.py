@@ -15,10 +15,10 @@ import sync_catalog  # noqa: E402
 
 
 class CatalogSyncTest(unittest.TestCase):
-    def test_catalog_loads_all_44_plugins_with_explicit_hosts(self) -> None:
+    def test_catalog_loads_all_50_plugins_with_explicit_hosts(self) -> None:
         repo_cfg, entries = sync_catalog.load_validated_catalog(ROOT)
         self.assertEqual(repo_cfg.get("github"), "Asketisch/ZhuYe-Plugins")
-        self.assertEqual(len(entries), 44)
+        self.assertEqual(len(entries), 50)
 
         by_dir = {e["dir"]: e for e in entries}
         # Shared plugins
@@ -56,6 +56,12 @@ class CatalogSyncTest(unittest.TestCase):
             "task-board",
             "repo-pack",
             "think-graph",
+            "bin-recon",
+            "agent-swarm",
+            "edit-lens",
+            "change-sandbox",
+            "frontend-design",
+            "dev-flow",
             "plugin-demo",
         ):
             self.assertEqual(by_dir[name]["hosts"], ["cli", "desktop"])
@@ -99,6 +105,63 @@ class CatalogSyncTest(unittest.TestCase):
                                 matcher,
                                 f"{hooks_path} {event_name} matcher {matcher!r} uses unsupported regex char {bad!r}",
                             )
+
+    def test_hooks_table_is_generated_from_hooks_json(self) -> None:
+        """The root README hook matrix must mirror plugins/*/hooks/hooks.json (never hand-edited)."""
+        _, entries = sync_catalog.load_validated_catalog(ROOT)
+        rows = sync_catalog.load_plugin_hooks(ROOT, entries)
+        sandbox = [r for r in rows if r["dir"] == "change-sandbox"]
+        self.assertEqual(sorted(r["matcher"] for r in sandbox), ["delete", "edit", "notebook_edit", "write"])
+        self.assertEqual({(r["event"], r["timeout"]) for r in sandbox}, {("PreToolUse", 5)})
+        for lang, name in (("zh", "README.md"), ("en", "README.en.md")):
+            readme = (ROOT / name).read_text(encoding="utf-8")
+            begin, end = f"<!-- BEGIN:PLUGIN_HOOKS_{lang.upper()} -->", f"<!-- END:PLUGIN_HOOKS_{lang.upper()} -->"
+            self.assertIn(begin, readme, f"{name} lost its hooks anchor")
+            block = readme.split(begin)[1].split(end)[0]
+            # 整表逐格比对：改了任何插件的 timeout 或命令却没重新生成，都会在这里露出来
+            self.assertIn(
+                sync_catalog.render_hooks_table(rows, lang),
+                block,
+                f"{name} 的钩子矩阵与 hooks.json 的生成结果不一致，请运行 python3 scripts/sync_catalog.py",
+            )
+            # 矩阵前必须写明宿主语义：命令型钩子 fail-closed，Deny 优先
+            prose = readme.split(begin)[0][-3000:]
+            self.assertIn("fail-closed", prose)
+            self.assertIn("Deny", prose)
+        for row in rows:
+            # 表格单元格里不能出现会破坏 Markdown 的字符
+            self.assertNotIn("|", row["target"], row)
+            self.assertNotIn("`", row["target"], row)
+            self.assertTrue(row["timeout"] is None or row["timeout"] >= 1, row)
+
+    def test_mcp_json_use_the_flat_native_shape(self) -> None:
+        """ZhuYe's own field is `mcp_servers`; the nested `mcpServers` is only an external-compat alias.
+        Every manifest in this repo uses the flat native shape so there is exactly one way to read one."""
+        for path in sorted((ROOT / "plugins").glob("*/.mcp.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertNotIn("mcpServers", data, f"{path} uses the nested `mcpServers` alias")
+            for name, spec in data.items():
+                self.assertIsInstance(spec, dict, f"{path}: {name}")
+                self.assertTrue("command" in spec or "url" in spec, f"{path}: {name} is not a server spec")
+
+    def test_skill_directory_matches_its_frontmatter_name(self) -> None:
+        """A skill is addressed by its directory; a frontmatter `name` that differs is a stale rename."""
+        for skill in sorted((ROOT / "plugins").glob("*/skills/*/SKILL.md")):
+            declared = None
+            lines = skill.read_text(encoding="utf-8").splitlines()
+            if lines[:1] == ["---"]:
+                # Only the frontmatter block counts: a `name:` further down is body text.
+                for line in lines[1:]:
+                    if line.strip() == "---":
+                        break
+                    if line.startswith("name:"):
+                        declared = line[len("name:") :].strip().strip("\"'").strip()
+                        break
+            directory = skill.parent.name
+            self.assertTrue(
+                declared is None or declared == directory,
+                f"{skill}: frontmatter name {declared!r} differs from directory {directory!r}",
+            )
 
     def test_all_releasable_plugins_have_registered_e2e_script(self) -> None:
         res = subprocess.run(

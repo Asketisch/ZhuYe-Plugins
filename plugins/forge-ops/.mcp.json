@@ -1,7 +1,5 @@
 {
-  "mcpServers": {
-    "forge_ops": {
-      "command": "${PLUGIN_ROOT}/bin/zhuye-forge-ops-server"
-    }
+  "forge_ops": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-forge-ops-server"
   }
 }

@@ -915,6 +915,168 @@ short_en = "Sequential-thinking reasoning graph (branches, revision lineage & Me
 summary_zh = "持久化保存分步推导、假设与证据、置信度、备选分支及保留 `revises_id` 谱系的修订节点，支持导出 Markdown 树、Mermaid flowchart 与紧凑收敛摘要（支持 CLI 与 Desktop）"
 summary_en = "Persists multi-step reasoning, hypotheses/evidence, confidence scores, alternative branches & `revises_id` audit lineage with Markdown, Mermaid flowchart & summary exports (CLI & Desktop)"
 
+[[plugins]]
+dir = "bin-recon"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/bin-recon"
+cargo_pkg = "bin-recon"
+binaries = ["zhuye-bin-recon-server"]
+release_tag = "bin-recon-v0.1.0"
+standalone_tag_prefix = "bin-recon-v"
+build_script = "scripts/build_bin_recon_plugin.sh"
+e2e_script = "tests/e2e/plugins/bin-recon.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "对标 REA 的只读二进制与安装包静态侦查（ELF/PE/Mach-O、APK/ASAR 清单、HAR API 面、证据账本）"
+short_en = "REA-style read-only binary & package reconnaissance (ELF/PE/Mach-O, APK/ASAR manifests, HAR API surface, evidence ledger)"
+summary_zh = "不执行、不反编译地对无源码交付物做静态侦查：识别类型并计算 SHA-256 与分块熵，解析 ELF / PE / Mach-O / WASM 的段节、依赖与加固标志，列出 APK / IPA / ASAR 清单并解码 Android、Apple、.NET 应用清单，提取归类字符串与端点，归并 HAR 为 API 面，并把未知项与发现记入证据账本（支持 CLI 与 Desktop）"
+summary_en = "Performs read-only static reconnaissance on source-less deliverables without executing or decompiling them: identifies kind with SHA-256 & chunked entropy, parses ELF / PE / Mach-O / WASM sections, dependencies & hardening flags, lists APK / IPA / ASAR entries and decodes Android, Apple & .NET manifests, extracts classified strings & endpoints, collapses HAR files into an API surface and records unknowns & findings in an evidence ledger (CLI & Desktop)"
+
+[[plugins]]
+dir = "agent-swarm"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/agent-swarm"
+cargo_pkg = "agent-swarm"
+binaries = ["zhuye-agent-swarm-server"]
+release_tag = "agent-swarm-v0.1.0"
+standalone_tag_prefix = "agent-swarm-v"
+build_script = "scripts/build_agent_swarm_plugin.sh"
+e2e_script = "tests/e2e/plugins/agent-swarm.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "对标 pi-subagents 的子代理协作层（六角色简报、报告账本、共识合并、证据核验）"
+short_en = "pi-subagents-style orchestration layer (six role briefs, report ledger, consensus merge, evidence verification)"
+summary_zh = "在宿主原生子代理之上补协作层：为侦察 / 评审 / 研究 / 核验 / 实现 / 顾问六种角色生成可直接交给子代理的完整提示，校验并归档报告，跨报告按 path、行号与标题用词去重合并出共识（N/M 位提出）、分歧与单一来源，生成有界摘要，并逐条核验结论的证据（命令 + 退出码或文件:行号）；支持 review / fanout / pipeline 三种模式与并发上限，状态以 JSON 存于工作区（支持 CLI 与 Desktop）"
+summary_en = "Adds an orchestration layer on top of native subagents: generates complete hand-over prompts for six roles (scout / reviewer / researcher / oracle / implementer / advisor), validates & archives reports, dedups findings across reports by path, line proximity and title word overlap into consensus (raised by N/M), preserved disagreements and single-source items with a bounded digest, and verifies the evidence behind every claim (command + exit code or file:line); supports review / fanout / pipeline patterns with a concurrency cap, state kept as JSON in the workspace (CLI & Desktop)"
+
+[[plugins]]
+dir = "edit-lens"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/edit-lens"
+cargo_pkg = "edit-lens"
+binaries = ["zhuye-edit-lens-server", "zhuye-lens-hook"]
+release_tag = "edit-lens-v0.1.0"
+standalone_tag_prefix = "edit-lens-v"
+build_script = "scripts/build_edit_lens_plugin.sh"
+e2e_script = "tests/e2e/plugins/edit-lens.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "对标 pi-lens 的编辑后即时诊断（零依赖内置检查、项目 linter / formatter 桥接、基线去重）"
+short_en = "pi-lens-style instant post-edit diagnostics (zero-dependency builtins, project linter / formatter bridge, baseline dedup)"
+summary_zh = "每次 write / edit 之后经 PostToolUse 钩子即时反馈，且只注入这次新出现的诊断：内置检查覆盖行尾、缩进、换行符、合并冲突标记与 JSON / TOML 语法，项目里配置了才参与的 prettier / biome / eslint / ruff / shellcheck / actionlint / taplo / rustfmt 以固定参数、不经 shell、共享时间预算的方式桥接，缺失或超时只降级为跳过；诊断基线避免重复提醒，钩子只输出 allow / inject、从不阻断写操作（支持 CLI 与 Desktop）"
+summary_en = "Gives immediate feedback after every write / edit through a PostToolUse hook and injects only the diagnostics that are new this time: built-in checks cover line endings, indentation, line-ending mixes, merge-conflict markers and JSON / TOML syntax, while prettier / biome / eslint / ruff / shellcheck / actionlint / taplo / rustfmt only take part when the project configures them and are bridged with fixed arguments, never through a shell, under one shared time budget where missing or overrunning tools simply degrade to a skip; a diagnostic baseline prevents repeated nagging and the hook only ever emits allow / inject, never blocking a write (CLI & Desktop)"
+
+[[plugins]]
+dir = "change-sandbox"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/change-sandbox"
+cargo_pkg = "change-sandbox"
+binaries = ["zhuye-change-sandbox-server", "zhuye-shadow-hook"]
+release_tag = "change-sandbox-v0.1.0"
+standalone_tag_prefix = "change-sandbox-v"
+build_script = "scripts/build_change_sandbox_plugin.sh"
+e2e_script = "tests/e2e/plugins/change-sandbox.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "对标 pi-deltabox 的变更沙箱（写前影子快照、会话时间线、无 git 的 diff / undo / 补丁导出、单变更集提交）"
+short_en = "pi-deltabox-style change sandbox (pre-write shadow snapshots, per-session timeline, git-free diff / undo / patch export, single change-set commit)"
+summary_zh = "每次 write / edit / notebook_edit / delete 之前经 PreToolUse 钩子把目标现存的原字节按内容寻址存入工作区 .zhuye/shadow，会话内的每次改动进入各自变更集的时间线；shadow_diff 给出与影子原文的行级 unified diff，shadow_undo 以原子写回还原（新建文件则删除），shadow_export 导出可直接交给 patch-apply 的多文件补丁，shadow_commit 以固定参数调用 git 只提交变更集里的路径，shadow_snapshot 为 bash 改动显式补拍；钩子永远放行，单文件与单变更集都有体积上限，默认保留 5 个变更集（支持 CLI 与 Desktop）"
+summary_en = "Before every write / edit / notebook_edit / delete a PreToolUse hook stores the target's existing bytes content-addressed under the workspace's .zhuye/shadow, and every change in a session lands on its own change-set timeline; shadow_diff renders a line-level unified diff against the shadow, shadow_undo restores with an atomic write (deleting created files), shadow_export emits a multi-file patch that patch-apply replays as-is, shadow_commit calls git with fixed arguments to commit only the change set's paths, and shadow_snapshot takes explicit restore points for bash-made changes; the hook always allows, per-file and per-change-set size caps apply, and the 5 most recent change sets are kept (CLI & Desktop)"
+
+[[plugins]]
+dir = "frontend-design"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/frontend-design"
+cargo_pkg = "frontend-design"
+binaries = ["zhuye-frontend-design-server"]
+release_tag = "frontend-design-v0.1.0"
+standalone_tag_prefix = "frontend-design-v"
+build_script = "scripts/build_frontend_design_plugin.sh"
+e2e_script = "tests/e2e/plugins/frontend-design.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "对标 frontend-design / ui-taste / web-design-guidelines 的界面设计插件（设计计划、可访问性与对比度审计、模板化信号、令牌盘点）"
+short_en = "frontend-design / ui-taste style UI design plugin (design plans, accessibility & contrast audit, template signals, token sheet)"
+summary_zh = "design_plan 把调色板、字体、原则与两段式自审存入工作区 .zhuye/design/plans，写齐自审才从 draft 变 reviewed；design_audit 对 HTML / JSX / Vue / Svelte / Astro 与 CSS / SCSS / LESS（含 <style> 块与内联 style）跑 28 条确定性规则，覆盖可访问性缺陷、文字对比度（同规则与按命名配对的自定义属性，var() 顺定义解析，低于 3.0 记 error）、模板化「AI 味」信号与令牌失控，并可对照设计计划找出计划外的颜色与字体；design_contrast 按 WCAG 计算倍率、判定 AA / AAA 并给出最近的达标色，design_tokens 合并同一颜色的不同写法并盘点间距、圆角、字号与字体；发现列表同时受条数与字节预算约束，不调用模型、不联网（支持 CLI 与 Desktop）"
+summary_en = "design_plan stores the palette, type, principles and a two-part self-review under the workspace's .zhuye/design/plans, and the plan only becomes reviewed once the self-review is complete; design_audit runs 28 deterministic rules over HTML / JSX / Vue / Svelte / Astro and CSS / SCSS / LESS (including <style> blocks and inline style) covering accessibility defects, text contrast (same-rule pairs and custom properties paired by name with var() resolution, below 3.0 is an error), generic template signals and token drift, and compares the implementation against a design plan to find off-palette colors and off-plan families; design_contrast returns WCAG ratios with AA / AAA verdicts and the nearest passing color, and design_tokens merges spellings of the same color while listing spacing, radii, font sizes and families; findings are bounded by both count and a byte budget, with no model calls and no network (CLI & Desktop)"
+
+[[plugins]]
+dir = "dev-flow"
+kind = "binary-release"
+hosts = ["cli", "desktop"]
+source_crate = "crates/dev-flow"
+cargo_pkg = "dev-flow"
+binaries = ["zhuye-dev-flow-server"]
+release_tag = "dev-flow-v0.1.0"
+standalone_tag_prefix = "dev-flow-v"
+build_script = "scripts/build_dev_flow_plugin.sh"
+e2e_script = "tests/e2e/plugins/dev-flow.py"
+e2e_tier = "offline"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
+has_zip = true
+requires_model = false
+short_zh = "对标 grill-me / grill-with-docs / handoff 的开发流程插件（需求访谈台账、就绪闸门、带证据的进度与交接文档）"
+short_en = "grill-me / handoff style dev-flow plugin (requirements interview ledger, readiness gate, evidence-backed notes and handoff)"
+summary_zh = "flow_start 按任务类型（feature / bugfix / refactor / spike）给出必须问到的维度清单与每个维度的第一个问题；flow_record 把问答记入工作区 .zhuye/flow/<id>.json，问了没答的留成 open 并挡住就绪，可凭 question_id 补答，含糊的回答默认被拒绝，也可带着默认假设推迟，回答可引用文档行并留底原文；就绪（每个维度都碰过且没有未答的阻塞性问题）之后 flow_brief 才生成需求简报；flow_note 的 done 必须带退出码为 0 的命令或真实存在的代码位置，做了没验证的记 progress；flow_handoff 从台账拼出交接文档并指出缺了什么；规则全部确定性，不调用模型、不联网（支持 CLI 与 Desktop）"
+summary_en = "flow_start returns the dimensions a task type (feature / bugfix / refactor / spike) must cover with the first question for each; flow_record writes every question and answer to the workspace's .zhuye/flow/<id>.json, keeps unanswered questions open so they block readiness until answered by question_id, rejects vague answers by default, can defer a question with a default assumption, and pins quoted document lines as sources; only once the interview is complete (every dimension touched and no blocking question left open) does flow_brief produce the requirements brief; a done note in flow_note must carry a command that exited 0 or a real code location, while unverified work is recorded as progress; flow_handoff assembles the handoff document from the ledger and reports what it is missing; every rule is deterministic with no model calls and no network (CLI & Desktop)"
+
 # ── 2. 宿主专用独立分发插件（按 CLI / Desktop 严格区分） ─────────────────────
 
 [[plugins]]

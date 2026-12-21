@@ -1,0 +1,27 @@
+[package]
+name = "agent-swarm"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 对标 pi-subagents 家族的子代理协作插件（角色简报、报告账本、多评审共识合并与证据式完工核验）"
+
+[lib]
+name = "zhuye_agent_swarm"
+
+[[bin]]
+name = "zhuye-agent-swarm-server"
+path = "src/bin/zhuye-agent-swarm-server.rs"
+
+[dependencies]
+chrono = { workspace = true }
+plugin-mcp = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

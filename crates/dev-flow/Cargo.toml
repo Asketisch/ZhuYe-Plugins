@@ -1,0 +1,26 @@
+[package]
+name = "dev-flow"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 对标 grill-me / grill-with-docs / handoff 的开发流程插件（需求访谈台账、就绪闸门、带证据的交接文档）"
+
+[lib]
+name = "zhuye_dev_flow"
+
+[[bin]]
+name = "zhuye-dev-flow-server"
+path = "src/bin/zhuye-dev-flow-server.rs"
+
+[dependencies]
+plugin-mcp = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

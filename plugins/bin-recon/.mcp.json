@@ -1,0 +1,6 @@
+{
+  "bin-recon": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-bin-recon-server",
+    "timeout_secs": 30
+  }
+}

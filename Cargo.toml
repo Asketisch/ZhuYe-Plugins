@@ -44,6 +44,12 @@ members = [
     "crates/task-board",
     "crates/repo-pack",
     "crates/think-graph",
+    "crates/bin-recon",
+    "crates/agent-swarm",
+    "crates/edit-lens",
+    "crates/change-sandbox",
+    "crates/frontend-design",
+    "crates/dev-flow",
 ]
 
 [workspace.package]

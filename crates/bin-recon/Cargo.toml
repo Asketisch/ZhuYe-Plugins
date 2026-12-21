@@ -1,0 +1,41 @@
+[package]
+name = "bin-recon"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZhuYe: 对标 morluto/rea 的二进制/安装包只读静态侦查插件（ELF/PE/Mach-O/WASM、ZIP/ASAR/APK/.NET 清单、字符串与固件熵扫描、HAR 解析）"
+
+[lib]
+name = "zhuye_bin_recon"
+
+[[bin]]
+name = "zhuye-bin-recon-server"
+path = "src/bin/zhuye-bin-recon-server.rs"
+
+# 仅测试使用的外部工具替身，需显式开启 feature 才会构建。
+[[bin]]
+name = "zhuye-recon-faketool"
+path = "src/bin/zhuye-recon-faketool.rs"
+required-features = ["test-tools"]
+
+[features]
+test-tools = []
+
+[dependencies]
+chrono = { workspace = true }
+flate2 = { workspace = true }
+globset = { workspace = true }
+plugin-mcp = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+bin-recon = { path = ".", features = ["test-tools"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -126,6 +126,15 @@ pub fn tool_json_result(res: Result<Value, String>) -> Value {
     }
 }
 
+/// 命令型钩子的兜底入口。宿主对命令型钩子 fail-closed：spawn 失败、超时或非零退出都会被判成 `Deny`，
+/// 所以只做观察、不应阻断工具调用的钩子必须保证自己以 0 退出并输出 `allow`，即使内部逻辑 panic。
+pub fn run_fail_open<F>(inner: F) -> Value
+where
+    F: FnOnce() -> Value + std::panic::UnwindSafe,
+{
+    std::panic::catch_unwind(inner).unwrap_or_else(|_| json!({ "decision": "allow" }))
+}
+
 /// 运行同步 stdio MCP 服务器主循环。
 pub fn run_stdio_sync<F>(server_name: &str, version: &str, tools_list: Value, mut call_fn: F)
 where
@@ -505,6 +514,17 @@ mod tests {
         let txt = res["content"][0]["text"].as_str().unwrap();
         assert!(txt.contains("输出已截断"));
         assert!(txt.len() <= MAX_OUTPUT_BYTES + 256);
+    }
+
+    #[test]
+    fn fail_open_hook_returns_allow_on_panic() {
+        let out = run_fail_open(|| -> Value { panic!("boom") });
+        assert_eq!(out, json!({ "decision": "allow" }));
+        // 正常返回的决策原样透传
+        assert_eq!(
+            run_fail_open(|| json!({ "decision": "inject", "content": "x" })),
+            json!({ "decision": "inject", "content": "x" })
+        );
     }
 
     #[test]

@@ -18,7 +18,7 @@ class PlanBatchReleaseTest(unittest.TestCase):
     def test_full_plan_covers_every_plugin_target_exactly_once(self) -> None:
         plan = plan_batch_release.plan_batch_release(check_origin=False)
         dirs = [p["dir"] for p in plan["plugins"]]
-        self.assertEqual(len(dirs), 36)
+        self.assertEqual(len(dirs), 42)
         self.assertEqual(len(set(dirs)), len(dirs))
 
         expected: set[tuple[str, str]] = set()
@@ -91,8 +91,8 @@ class PlanBatchReleaseTest(unittest.TestCase):
     def test_chunking_keeps_same_target_contiguous_on_macos(self) -> None:
         plan = plan_batch_release.plan_batch_release(check_origin=False)
         mac_legs = [leg for leg in plan["legs"] if leg["runner"] == "macos-15"]
-        self.assertEqual([leg["leg"] for leg in mac_legs], list(range(1, 19)))
-        self.assertEqual([len(leg["tasks"]) for leg in mac_legs], [4] * 17 + [2])
+        self.assertEqual([leg["leg"] for leg in mac_legs], list(range(1, 22)))
+        self.assertEqual([len(leg["tasks"]) for leg in mac_legs], [4] * 20 + [2])
         # Same-target tasks are contiguous across legs (at most one boundary leg spans two arches).
         self.assertLessEqual(sum(len(leg["targets"]) > 1 for leg in mac_legs), 1)
 

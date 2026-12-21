@@ -1,7 +1,5 @@
 {
-  "mcpServers": {
-    "qa_bench": {
-      "command": "${PLUGIN_ROOT}/bin/zhuye-qa-bench-server"
-    }
+  "qa_bench": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-qa-bench-server"
   }
 }

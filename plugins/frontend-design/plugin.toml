@@ -1,0 +1,32 @@
+# Frontend Design —— 对标 frontend-design / ui-taste / web-design-guidelines 的界面设计插件
+name = "frontend-design"
+version = "0.1.0"
+description = "对标 anthropics/frontend-design、ui-taste 与 web-design-guidelines：先把设计意图存成可对照的设计计划，再审计界面的可访问性、文字对比度、模板化「AI 味」信号与令牌失控；附 WCAG 对比度计算与设计令牌盘点"
+license = "Apache-2.0"
+keywords = ["design", "frontend", "accessibility", "a11y", "wcag", "contrast", "design-tokens", "ui", "css", "review"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "frontend-design-panel", slot = "extension_center", label = "界面设计审计 (Design)", description = "存设计计划、盘点设计令牌，并审计界面的可访问性与模板化信号", command = "/design" }
+]
+
+[user_config.exclude_globs]
+type = "string"
+title = "审计时忽略的路径 Glob（逗号分隔，相对工作区）"
+description = "依赖目录、构建产物与压缩文件默认已排除；以 /** 结尾且不含通配符的规则会整个目录跳过"
+default = "node_modules/**,dist/**,build/**,.next/**,coverage/**,target/**,.git/**,*.min.*"
+
+[user_config.max_files]
+type = "number"
+title = "单次审计最多读取的文件数"
+description = "超出后停止收集并在结果里标记 files_limited；范围 1..=20000"
+default = 2000
+min = 1
+max = 20000

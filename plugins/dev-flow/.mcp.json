@@ -1,0 +1,6 @@
+{
+  "dev-flow": {
+    "command": "${PLUGIN_ROOT}/bin/zhuye-dev-flow-server",
+    "timeout_secs": 30
+  }
+}

@@ -1,0 +1,70 @@
+# Bin Recon —— 对标 morluto/rea 的只读二进制与安装包静态侦查插件
+name = "bin-recon"
+version = "0.1.0"
+description = "对标 REA 的只读静态侦查：识别二进制/安装包类型并计算 SHA-256 与熵，解析 ELF/PE/Mach-O/WASM、APK/IPA/ASAR 清单、Android/Apple/.NET 清单、HAR API 面与可疑字符串，带证据账本与可选反汇编桥接"
+license = "Apache-2.0"
+keywords = ["reverse-engineering", "rea", "binary-analysis", "elf", "pe", "macho", "apk", "asar", "har"]
+commands = "./commands"
+skills = "./skills"
+agents = "./agents"
+mcp_servers = "./.mcp.json"
+
+[author]
+name = "ZhuYe"
+
+[ui_hints]
+entries = [
+    { id = "bin-recon-panel", slot = "extension_center", label = "二进制与安装包静态侦查 (REA)", description = "识别交付物类型、解析原生与容器清单、提取字符串与 API 面，并维护逆向证据账本", command = "/recon" }
+]
+
+[user_config.max_file_mb]
+type = "number"
+title = "整文件哈希 / 熵 / 内嵌签名扫描的最大体积（MiB）"
+description = "超过该体积只做头部识别；范围 1..=16384"
+default = 512
+min = 1
+max = 16384
+
+[user_config.max_entries]
+type = "number"
+title = "容器清单最多读取的条目数"
+description = "范围 100..=500000"
+default = 20000
+min = 100
+max = 500000
+
+[user_config.max_entry_mb]
+type = "number"
+title = "单个归档条目解出后的最大体积（MiB）"
+description = "范围 1..=1024"
+default = 64
+min = 1
+max = 1024
+
+[user_config.strings_min_len]
+type = "number"
+title = "字符串提取的最短长度"
+description = "范围 4..=64"
+default = 6
+min = 4
+max = 64
+
+[user_config.extract_dir]
+type = "string"
+title = "recon_extract 的默认输出目录"
+description = "相对当前工作区"
+default = ".zhuye/recon/extract"
+
+[user_config.allow_external_tools]
+type = "boolean"
+title = "允许桥接本机已有的反汇编工具"
+description = "开启后 recon_disasm 才会调用 PATH 上的 radare2 / rizin / llvm-objdump / objdump / gdb；固定参数、不经 shell、带超时"
+default = false
+
+[user_config.external_timeout_secs]
+type = "number"
+title = "外部工具单次调用超时（秒）"
+description = "范围 1..=120"
+default = 15
+min = 1
+max = 120

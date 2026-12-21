@@ -343,6 +343,53 @@ def render_builtin_table(entries: list[dict], lang: str) -> str:
     return "\n".join(rows)
 
 
+def load_plugin_hooks(root_dir: Path, entries: list[dict]) -> list[dict]:
+    """Collect every hook a plugin registers, in catalog order, from `plugins/<dir>/hooks/hooks.json`."""
+    rows: list[dict] = []
+    for e in entries:
+        path = root_dir / "plugins" / e["dir"] / "hooks" / "hooks.json"
+        if not path.is_file():
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for event, groups in data.get("hooks", {}).items():
+            for group in groups:
+                matcher = group.get("matcher")
+                for hook in group.get("hooks", []):
+                    rows.append(
+                        {
+                            "dir": e["dir"],
+                            "event": event,
+                            "matcher": matcher if matcher else "*",
+                            "type": hook.get("type", "command"),
+                            "target": hook.get("command") or hook.get("wasm") or "",
+                            "timeout": hook.get("timeout"),
+                        }
+                    )
+    return rows
+
+
+def render_hooks_table(hooks: list[dict], lang: str) -> str:
+    """Hook matrix for the root README: which plugin hooks which event, with which matcher and timeout."""
+    if lang == "zh":
+        rows = [
+            "| 插件 | 事件 | 匹配的工具 | 类型 | 钩子命令 / 模块 | 超时（秒） |",
+            "|---|---|---|---|---|---|",
+        ]
+        default_timeout = "宿主默认"
+    else:
+        rows = [
+            "| Plugin | Event | Tool matcher | Type | Hook command / module | Timeout (s) |",
+            "|---|---|---|---|---|---|",
+        ]
+        default_timeout = "host default"
+    for h in hooks:
+        timeout = h["timeout"] if h["timeout"] is not None else default_timeout
+        rows.append(
+            f"| `{h['dir']}` | `{h['event']}` | `{h['matcher']}` | `{h['type']}` | `{h['target']}` | {timeout} |"
+        )
+    return "\n".join(rows)
+
+
 def replace_anchor(text: str, marker: str, body: str, path: Path) -> str:
     begin = f"<!-- BEGIN:{marker} -->"
     end = f"<!-- END:{marker} -->"
@@ -415,17 +462,19 @@ def main() -> int:
     sync_or_check_file(ROOT / "plugins-index.json", index_json, check_only=args.check, drifted=drifted)
 
     # 2. Root README.md & README.en.md anchor blocks (only when anchors exist)
+    hooks = load_plugin_hooks(ROOT, entries)
     readme_specs = [
-        (ROOT / "README.md", "zh", "PLUGINS_SHARED_ZH", "PLUGINS_HOST_SPECIFIC_ZH", "PLUGINS_BUILTIN_ZH"),
-        (ROOT / "README.en.md", "en", "PLUGINS_SHARED_EN", "PLUGINS_HOST_SPECIFIC_EN", "PLUGINS_BUILTIN_EN"),
+        (ROOT / "README.md", "zh", "PLUGINS_SHARED_ZH", "PLUGINS_HOST_SPECIFIC_ZH", "PLUGINS_BUILTIN_ZH", "PLUGIN_HOOKS_ZH"),
+        (ROOT / "README.en.md", "en", "PLUGINS_SHARED_EN", "PLUGINS_HOST_SPECIFIC_EN", "PLUGINS_BUILTIN_EN", "PLUGIN_HOOKS_EN"),
     ]
-    for path, lang, m_shared, m_host, m_builtin in readme_specs:
+    for path, lang, m_shared, m_host, m_builtin, m_hooks in readme_specs:
         if not path.is_file():
             raise RuntimeError(f"missing {path}")
         txt = path.read_text(encoding="utf-8")
         txt = replace_anchor(txt, m_shared, render_shared_table(repo, entries, lang), path)
         txt = replace_anchor(txt, m_host, render_host_specific_table(repo, entries, lang), path)
         txt = replace_anchor(txt, m_builtin, render_builtin_table(entries, lang), path)
+        txt = replace_anchor(txt, m_hooks, render_hooks_table(hooks, lang), path)
         sync_or_check_file(path, txt, check_only=args.check, drifted=drifted)
 
     # 3. Per-plugin README download anchors
