@@ -8,6 +8,7 @@ pub mod protocol;
 #[cfg(test)]
 mod protocol_tests;
 pub mod qr;
+mod qr_layout;
 pub mod types_ssh;
 pub mod types_tailscale;
 

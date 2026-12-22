@@ -1,6 +1,21 @@
-import { createWorkspaceAndTerminal, el } from "/mobile/app_workspace.js";
+import { createWorkspaceAndTerminal } from "/mobile/app_workspace.js";
+import {
+  copyToClipboard,
+  createAssistantTurn,
+  createThinkingCard,
+  createToolCard,
+  createUserTurn,
+  el,
+  extractTextFromContent,
+  refreshTurnNavigator,
+  renderPendingDock,
+} from "/mobile/chat_items.js";
+import { hydrateIcons, icon } from "/mobile/icons.js";
+import { openPromptModal, openWorkspacePickerModal } from "/mobile/modals.js";
 
 const $ = (id) => document.getElementById(id);
+
+const THEME_KEY = "zhuye_remote_theme";
 
 const state = {
   bootstrap: null,
@@ -8,31 +23,51 @@ const state = {
   activeWorkspace: "",
   liveSessions: [],
   historySessions: [],
-  activeSession: null, // { sid, workspace, title, slot, readonly }
+  activeSession: null,
   permissionMode: "auto",
   running: false,
-  pending: new Map(), // request_id -> pending object
+  pending: new Map(),
   ws: null,
   wsRetry: 0,
   wsTimer: null,
-  streamMsgNode: null,
-  streamThinkNode: null,
-  toolNodes: new Map(),
+  streamTurn: null,
+  streamThink: null,
+  toolCards: new Map(),
+  lastToolGroup: null,
   seenSubmissions: new Set(),
+  turnCount: 0,
+  stickBottom: true,
+  activeTab: "sessions",
 };
 
 let toastTimer = null;
-function toast(msg) {
+function toast(msg, kind = "info") {
   const node = $("toast");
   node.textContent = msg;
-  node.classList.remove("hidden");
+  node.className = `toast${kind === "ok" ? " toast-ok" : kind === "err" ? " toast-err" : ""}`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => node.classList.add("hidden"), 2600);
 }
 
+function applyTheme(pref) {
+  const valid = ["auto", "dark", "light"].includes(pref) ? pref : "auto";
+  if (valid === "auto") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", valid);
+  try { localStorage.setItem(THEME_KEY, valid); } catch (_) {}
+  document.querySelectorAll("[data-theme-opt]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-theme-opt") === valid);
+  });
+}
+
+function initTheme() {
+  let saved = "auto";
+  try { saved = localStorage.getItem(THEME_KEY) || "auto"; } catch (_) {}
+  applyTheme(saved);
+}
+
 function setConn(status, sub) {
-  const dot = $("conn-dot");
-  dot.className = `dot dot-${status}`;
+  const dots = $("conn-dots");
+  dots.setAttribute("data-state", status);
   if (sub !== undefined) $("topbar-sub").textContent = sub;
 }
 
@@ -57,15 +92,11 @@ async function apiFetch(url, opts = {}) {
   let json = null;
   try { json = text ? JSON.parse(text) : null; } catch (_) {}
   if (resp.status === 401) {
-    if (url === "/mobile/api/auth") {
-      throw new Error(json?.error || "口令错误");
-    }
+    if (url === "/mobile/api/auth") throw new Error(json?.error || "口令错误");
     showAuthModal(true);
     throw new Error("需要访问口令");
   }
-  if (!resp.ok) {
-    throw new Error(json?.error || `HTTP ${resp.status}`);
-  }
+  if (!resp.ok) throw new Error(json?.error || `HTTP ${resp.status}`);
   return json ?? text;
 }
 
@@ -87,19 +118,29 @@ const wsCtrl = createWorkspaceAndTerminal({
   getWorkspace: () => state.activeWorkspace,
 });
 
-function switchTab(name) {
-  document.querySelectorAll(".tab-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.tab === name);
-  });
-  document.querySelectorAll(".view").forEach((v) => {
-    v.classList.toggle("active", v.id === `view-${name}`);
-  });
-  if (name === "workspace" || name === "terminal") wsCtrl.refreshWorkspaceView();
-  if (name === "chat") scrollChatBottom();
+function isDesktop() {
+  return window.matchMedia("(min-width: 860px)").matches;
 }
 
-function scrollChatBottom() {
-  const sc = $("chat-messages");
+function switchTab(name) {
+  const target = isDesktop() && name === "sessions" ? "chat" : name;
+  state.activeTab = target;
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === target);
+  });
+  document.querySelectorAll(".seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === target);
+  });
+  document.querySelectorAll(".view").forEach((v) => {
+    v.classList.toggle("active", v.id === `view-${target}`);
+  });
+  if (target === "workspace" || target === "terminal") wsCtrl.refreshWorkspaceView();
+  if (target === "chat") scrollChatBottom(true);
+}
+
+function scrollChatBottom(force = false) {
+  if (!force && !state.stickBottom) return;
+  const sc = $("chat-scroll");
   sc.scrollTop = sc.scrollHeight;
 }
 
@@ -109,7 +150,7 @@ function makeSubId() {
 
 function sendOp(op, customId) {
   if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
-    toast("会话流尚未连接");
+    toast("会话流尚未连接", "err");
     return null;
   }
   const id = customId || makeSubId();
@@ -117,206 +158,157 @@ function sendOp(op, customId) {
   return id;
 }
 
+function syncPendingBadges() {
+  const count = state.pending.size;
+  const badge = $("tab-chat-badge");
+  if (count > 0) {
+    badge.textContent = String(count);
+    badge.classList.remove("hidden");
+  } else {
+    badge.classList.add("hidden");
+  }
+}
+
 function updateChatChrome() {
   const s = state.activeSession;
   const writable = canWrite();
-  $("chat-slot-badge").textContent = s
-    ? ({ foreground: "Desktop 前台", background: "Desktop 后台", hosted: "独立会话", remote: "远端只读" }[s.slot] || s.slot)
-    : "未选择";
-  $("btn-perm-mode").textContent = `mode: ${state.permissionMode}`;
+  const slotMap = { foreground: "Desktop 前台", background: "Desktop 后台", hosted: "独立会话", remote: "远端只读" };
+  $("chat-slot-badge").textContent = s ? (slotMap[s.slot] || s.slot) : "未选择会话";
+  $("chat-slot-badge").className = `badge${s?.slot === "foreground" ? " badge-accent" : s?.readonly ? " badge-warn" : ""}`;
+  $("btn-perm-mode-label").textContent = state.permissionMode;
   $("chat-running-badge").classList.toggle("hidden", !state.running);
   $("readonly-banner").classList.toggle("hidden", writable || !s);
-  $("btn-send").disabled = !writable || !s;
-  $("composer-input").disabled = !writable || !s;
-  $("btn-perm-mode").disabled = !writable || !s;
-  $("btn-compact").disabled = !writable || !s;
-  $("btn-rename").disabled = !writable || !s;
+  const canSend = writable && Boolean(s);
+  $("btn-send").disabled = !canSend;
+  $("composer-input").disabled = !canSend;
+  $("btn-perm-mode").disabled = !canSend;
+  $("btn-compact").disabled = !canSend;
+  $("btn-rename").disabled = !canSend;
   $("btn-interrupt").classList.toggle("hidden", !(writable && state.running));
   $("btn-steer").classList.toggle("hidden", !(writable && state.running));
   if (s?.title) $("topbar-title").textContent = s.title;
+  else $("topbar-title").textContent = "ZhuYe Remote";
 }
 
-function appendMsg(cls, text) {
-  const node = el("div", { class: `msg ${cls}`, text });
-  $("chat-messages").appendChild(node);
-  scrollChatBottom();
-  return node;
-}
-
-function extractTextFromContent(content) {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content.map((b) => (typeof b === "string" ? b : (b.text || (b.type === "image" ? "[图片]" : "")))).filter(Boolean).join("\n");
+function ensureToolGroup() {
+  const track = $("chat-messages");
+  if (state.lastToolGroup && track.lastElementChild === state.lastToolGroup) {
+    return state.lastToolGroup;
   }
-  return content ? JSON.stringify(content, null, 2) : "";
+  const grp = el("div", { class: "tool-group" });
+  track.appendChild(grp);
+  state.lastToolGroup = grp;
+  return grp;
 }
 
 function resetStreamBuffers() {
-  state.streamMsgNode = null;
-  state.streamThinkNode = null;
-  state.toolNodes.clear();
+  if (state.streamTurn) state.streamTurn.finish();
+  if (state.streamThink) state.streamThink.finish();
+  state.streamTurn = null;
+  state.streamThink = null;
+  state.lastToolGroup = null;
+  state.toolCards.clear();
+}
+
+function appendSystem(text) {
+  state.lastToolGroup = null;
+  $("chat-messages").appendChild(el("div", { class: "msg-system", text }));
+  scrollChatBottom();
+}
+
+function appendError(text) {
+  state.lastToolGroup = null;
+  $("chat-messages").appendChild(el("div", { class: "msg-error" }, icon("alert", "ico-sm"), el("span", { text })));
+  scrollChatBottom();
+}
+
+function renderEmptyChat(title = "开始远程协作", sub = "在下方输入指令发送到桌面端会话，或从会话列表挂载正在运行的任务。") {
+  $("chat-messages").replaceChildren(
+    el("div", { class: "chat-empty" },
+      el("div", { class: "chat-empty-mark" }, icon("sparkles", "ico-lg")),
+      el("h3", { text: title }),
+      el("p", { text: sub })
+    )
+  );
+  refreshTurnNavigator($("turn-nav"), $("chat-messages"));
 }
 
 function renderSnapshotRecords(records, inFlight) {
-  const box = $("chat-messages");
-  box.replaceChildren();
+  const track = $("chat-messages");
+  track.replaceChildren();
   resetStreamBuffers();
+  state.turnCount = 0;
+
+  let hasContent = false;
   for (const r of records || []) {
     if (r.type === "message") {
       const text = extractTextFromContent(r.content);
       if (!text.trim()) continue;
-      if (r.role === "user") appendMsg("msg-user", text);
-      else if (r.role === "assistant") appendMsg("msg-assistant", text);
-      else if (r.role === "system") appendMsg("msg-system", text);
+      hasContent = true;
+      state.lastToolGroup = null;
+      if (r.role === "user") {
+        track.appendChild(createUserTurn(text, false, state.turnCount++));
+      } else if (r.role === "assistant") {
+        track.appendChild(createAssistantTurn(text, { onCopy: (t) => copyToClipboard(t, toast) }).el);
+      } else if (r.role === "system") {
+        appendSystem(text);
+      }
     } else if (r.type === "tool_execution") {
-      const title = `工具: ${r.tool_name || r.name || "tool"} (${r.phase || "done"})`;
-      box.appendChild(
-        el("details", { class: "fold-card" },
-          el("summary", { text: title }),
-          el("pre", { text: extractTextFromContent(r.output || r.args || "") })
-        )
-      );
+      hasContent = true;
+      const card = createToolCard({
+        toolName: r.tool_name || r.name || "tool",
+        args: r.args || null,
+        phase: "done",
+        elapsedMs: r.elapsed_ms ?? null,
+        output: r.output ?? "",
+        isError: Boolean(r.is_error),
+        onCopy: (t) => copyToClipboard(t, toast),
+      });
+      ensureToolGroup().appendChild(card.el);
     } else if (r.type === "context_compacted") {
-      appendMsg("msg-system", `上下文已压缩（移除 ${r.removed_messages || 0} 条）`);
+      hasContent = true;
+      appendSystem(`上下文已压缩（移除 ${r.removed_messages || 0} 条）`);
     }
   }
+
   if (inFlight && (inFlight.thinking_text || inFlight.assistant_text || (inFlight.tool_calls || []).length)) {
-    if (inFlight.user_text) appendMsg("msg-user", inFlight.user_text);
+    hasContent = true;
+    if (inFlight.user_text) {
+      state.lastToolGroup = null;
+      track.appendChild(createUserTurn(inFlight.user_text, false, state.turnCount++));
+    }
     if (inFlight.thinking_text) {
-      const pre = el("pre", { text: inFlight.thinking_text });
-      state.streamThinkNode = pre;
-      box.appendChild(el("details", { class: "fold-card", open: true }, el("summary", { text: "思考中…" }), pre));
+      const tc = createThinkingCard(inFlight.thinking_text, true);
+      state.streamThink = tc;
+      track.appendChild(tc.el);
     }
     if (inFlight.assistant_text) {
-      state.streamMsgNode = appendMsg("msg-assistant", inFlight.assistant_text);
+      const at = createAssistantTurn(inFlight.assistant_text, { streaming: true, onCopy: (t) => copyToClipboard(t, toast) });
+      state.streamTurn = at;
+      track.appendChild(at.el);
     }
   }
-  scrollChatBottom();
+
+  if (!hasContent) renderEmptyChat("会话已就绪", "发送第一条消息开始与桌面端协作。");
+  else refreshTurnNavigator($("turn-nav"), track);
+  scrollChatBottom(true);
 }
 
-function renderPendingDock() {
-  const dock = $("pending-dock");
-  dock.replaceChildren();
-  const writable = canWrite();
-  for (const p of state.pending.values()) {
-    const reqId = p.request_id;
-    const kind = p.kind || {};
-    const payload = p.payload || {};
-    const card = el("div", { class: "pending-card" });
+function redrawPending() {
+  renderPendingDock($("pending-dock"), state.pending, { writable: canWrite(), sendOp });
+  syncPendingBadges();
+}
 
-    if (kind.type === "tool" || kind.type === "hook") {
-      const label = kind.type === "tool" ? `工具审批：${kind.tool_name}` : `Hook 审批：${kind.hook_name}`;
-      const reasonInput = el("input", { type: "text", placeholder: "拒绝原因（可选）" });
-      card.appendChild(el("div", { class: "pending-title", text: label }));
-      card.appendChild(el("pre", { class: "pending-body", text: JSON.stringify(payload.args || payload.decision_preview || p.summary, null, 2) }));
-      if (writable) {
-        card.appendChild(reasonInput);
-        const mkOp = (decision) => kind.type === "tool"
-          ? { type: "tool_approval", id: reqId, decision }
-          : { type: "hook_approval", id: reqId, decision };
-        card.appendChild(el("div", { class: "pending-actions" },
-          el("button", { class: "pill-btn primary", type: "button", text: "批准一次", onClick: () => sendOp(mkOp("approve")) }),
-          el("button", { class: "pill-btn", type: "button", text: "本会话允许", onClick: () => sendOp(mkOp("approve_for_session")) }),
-          el("button", { class: "pill-btn danger", type: "button", text: "拒绝", onClick: () => sendOp(mkOp({ deny: { reason: reasonInput.value.trim() || "用户在移动端拒绝" } })) })
-        ));
-      }
-    } else if (kind.type === "plan") {
-      const planId = kind.plan_id || reqId;
-      card.appendChild(el("div", { class: "pending-title", text: "计划审批" }));
-      card.appendChild(el("pre", { class: "pending-body", text: payload.markdown || payload.task || p.summary || "" }));
-      if (writable) {
-        card.appendChild(el("div", { class: "pending-actions" },
-          el("button", { class: "pill-btn primary", type: "button", text: "自动模式执行", onClick: () => sendOp({ type: "plan_approval", id: planId, choice: "auto_mode" }) }),
-          el("button", { class: "pill-btn", type: "button", text: "逐项确认", onClick: () => sendOp({ type: "plan_approval", id: planId, choice: "manual_approve" }) }),
-          el("button", { class: "pill-btn warn", type: "button", text: "退回修订", onClick: () => sendOp({ type: "plan_approval", id: planId, choice: "revise" }) })
-        ));
-      }
-    } else if (kind.type === "question") {
-      const questions = payload.questions || [];
-      const selections = questions.map((q) => ({ selected: new Set(), custom: "" }));
-      card.appendChild(el("div", { class: "pending-title", text: "需要你确认选项" }));
-      questions.forEach((q, qi) => {
-        const g = el("div", { class: "q-group" }, el("div", { text: `${q.header ? `[${q.header}] ` : ""}${q.question || ""}` }));
-        (q.options || []).forEach((opt, oi) => {
-          const b = el("button", {
-            class: "q-opt",
-            type: "button",
-            text: `${opt.label}${opt.description ? ` — ${opt.description}` : ""}`,
-            onClick: () => {
-              if (q.multi_select) {
-                if (selections[qi].selected.has(oi)) selections[qi].selected.delete(oi);
-                else selections[qi].selected.add(oi);
-                b.classList.toggle("selected", selections[qi].selected.has(oi));
-              } else {
-                selections[qi].selected = new Set([oi]);
-                g.querySelectorAll(".q-opt").forEach((n, idx) => n.classList.toggle("selected", idx === oi));
-              }
-            },
-          });
-          g.appendChild(b);
-        });
-        const customIn = el("input", { type: "text", placeholder: "自定义补充（可选）" });
-        customIn.addEventListener("input", () => { selections[qi].custom = customIn.value; });
-        g.appendChild(customIn);
-        card.appendChild(g);
-      });
-      if (writable) {
-        card.appendChild(el("div", { class: "pending-actions" },
-          el("button", {
-            class: "pill-btn primary", type: "button", text: "提交回答",
-            onClick: () => sendOp({
-              type: "ask_user_question_response",
-              id: reqId,
-              answers: {
-                answers: selections.map((s) => ({
-                  selected: Array.from(s.selected),
-                  custom: s.custom.trim() ? s.custom.trim() : null,
-                })),
-              },
-            }),
-          }),
-          el("button", {
-            class: "pill-btn", type: "button", text: "跳过",
-            onClick: () => sendOp({
-              type: "ask_user_question_response",
-              id: reqId,
-              answers: { answers: questions.map(() => ({ selected: [], custom: null })) },
-            }),
-          })
-        ));
-      }
-    } else if (kind.type === "ask_user") {
-      const inp = el("input", { type: payload.secret ? "password" : "text", placeholder: payload.placeholder || "输入回复…" });
-      card.appendChild(el("div", { class: "pending-title", text: "需要补充输入" }));
-      card.appendChild(el("div", { class: "pending-body", text: payload.prompt || p.summary || "" }));
-      if (writable) {
-        card.appendChild(inp);
-        card.appendChild(el("div", { class: "pending-actions" },
-          el("button", { class: "pill-btn primary", type: "button", text: "发送", onClick: () => sendOp({ type: "ask_user_input_response", id: reqId, text: inp.value }) }),
-          el("button", { class: "pill-btn", type: "button", text: "取消", onClick: () => sendOp({ type: "ask_user_input_response", id: reqId, text: "" }) })
-        ));
-      }
-    } else if (kind.type === "mcp_elicitation") {
-      card.appendChild(el("div", { class: "pending-title", text: `MCP 交互：${payload.server || ""}` }));
-      card.appendChild(el("div", { class: "pending-body", text: payload.message || p.summary || "" }));
-      if (writable) {
-        card.appendChild(el("div", { class: "pending-actions" },
-          el("button", { class: "pill-btn primary", type: "button", text: "同意", onClick: () => sendOp({ type: "mcp_elicitation_response", id: reqId, action: "accept", content: null }) }),
-          el("button", { class: "pill-btn danger", type: "button", text: "拒绝", onClick: () => sendOp({ type: "mcp_elicitation_response", id: reqId, action: "decline", content: null }) })
-        ));
-      }
-    }
-    dock.appendChild(card);
-  }
+function clearEmptyIfPresent() {
+  const empty = $("chat-messages").querySelector(".chat-empty");
+  if (empty) empty.remove();
 }
 
 function handleEvent(ev) {
   const m = ev?.msg || {};
   switch (m.type) {
     case "session_configured":
-      if (m.session_id && state.activeSession && !state.activeSession.sid) {
-        state.activeSession.sid = m.session_id;
-      }
+      if (m.session_id && state.activeSession && !state.activeSession.sid) state.activeSession.sid = m.session_id;
       break;
     case "turn_started":
       state.running = true;
@@ -327,92 +319,114 @@ function handleEvent(ev) {
       state.running = false;
       resetStreamBuffers();
       updateChatChrome();
+      refreshTurnNavigator($("turn-nav"), $("chat-messages"));
       break;
     case "turn_aborted":
       state.running = false;
       resetStreamBuffers();
-      appendMsg("msg-system", `回合已中止：${m.reason || "stopped"}`);
+      appendSystem(`回合已中止 · ${m.reason || "stopped"}`);
       updateChatChrome();
       break;
     case "agent_message_reset":
-      if (state.streamMsgNode) state.streamMsgNode.textContent = "";
-      if (state.streamThinkNode) state.streamThinkNode.textContent = "";
+      if (state.streamTurn) state.streamTurn.setText("", true);
       break;
     case "thinking_delta":
-      if (!state.streamThinkNode) {
-        const pre = el("pre", { text: "" });
-        state.streamThinkNode = pre;
-        $("chat-messages").appendChild(el("details", { class: "fold-card", open: true }, el("summary", { text: "思考过程" }), pre));
+      clearEmptyIfPresent();
+      state.lastToolGroup = null;
+      if (!state.streamThink) {
+        state.streamThink = createThinkingCard("", true);
+        $("chat-messages").appendChild(state.streamThink.el);
       }
-      state.streamThinkNode.textContent += m.delta || "";
+      state.streamThink.appendDelta(m.delta || "");
       scrollChatBottom();
       break;
     case "agent_message_delta":
-      if (!state.streamMsgNode) state.streamMsgNode = appendMsg("msg-assistant", "");
-      state.streamMsgNode.textContent += m.delta || "";
+      clearEmptyIfPresent();
+      if (state.streamThink) { state.streamThink.finish(); state.streamThink = null; }
+      state.lastToolGroup = null;
+      if (!state.streamTurn) {
+        state.streamTurn = createAssistantTurn("", { streaming: true, onCopy: (t) => copyToClipboard(t, toast) });
+        $("chat-messages").appendChild(state.streamTurn.el);
+      }
+      state.streamTurn.appendDelta(m.delta || "");
       scrollChatBottom();
       break;
     case "agent_message":
-      if (state.streamMsgNode) state.streamMsgNode.textContent = m.text || "";
-      else appendMsg("msg-assistant", m.text || "");
-      state.streamMsgNode = null;
+      clearEmptyIfPresent();
+      if (state.streamThink) { state.streamThink.finish(); state.streamThink = null; }
+      state.lastToolGroup = null;
+      if (state.streamTurn) {
+        state.streamTurn.setText(m.text || "", false);
+        state.streamTurn = null;
+      } else {
+        $("chat-messages").appendChild(createAssistantTurn(m.text || "", { onCopy: (t) => copyToClipboard(t, toast) }).el);
+      }
+      scrollChatBottom();
       break;
     case "tool_call_begin": {
-      const pre = el("pre", { text: JSON.stringify(m.args || {}, null, 2) });
-      const sum = el("summary", { text: `工具调用中：${m.tool_name}` });
-      const card = el("details", { class: "fold-card" }, sum, pre);
-      state.toolNodes.set(m.call_id, { sum, pre });
-      $("chat-messages").appendChild(card);
+      clearEmptyIfPresent();
+      if (state.streamThink) { state.streamThink.collapseIfUnpinned(); }
+      if (state.streamTurn) { state.streamTurn.finish(); state.streamTurn = null; }
+      const card = createToolCard({
+        toolName: m.tool_name || "tool",
+        args: m.args || {},
+        phase: "running",
+        onCopy: (t) => copyToClipboard(t, toast),
+      });
+      state.toolCards.set(m.call_id, card);
+      ensureToolGroup().appendChild(card.el);
       scrollChatBottom();
       break;
     }
     case "tool_call_output_delta": {
-      const slot = state.toolNodes.get(m.call_id);
-      if (slot) slot.pre.textContent += m.delta || "";
+      const card = state.toolCards.get(m.call_id);
+      if (card) card.appendOutputDelta(m.delta || "");
       break;
     }
     case "tool_call_end": {
-      const slot = state.toolNodes.get(m.call_id);
-      const out = extractTextFromContent(m.output?.content || "");
-      if (slot) {
-        slot.sum.textContent = `${m.is_error ? "✗" : "✓"} 工具完成 (${m.elapsed_ms || 0}ms)`;
-        slot.pre.textContent = out;
+      const card = state.toolCards.get(m.call_id);
+      if (card) {
+        card.complete({
+          output: m.output?.content ?? "",
+          isError: Boolean(m.is_error),
+          elapsedMs: m.elapsed_ms ?? 0,
+        });
       }
-      state.streamMsgNode = null;
+      state.streamTurn = null;
       break;
     }
     case "approval_request":
       state.pending.set(m.request_id, { request_id: m.request_id, kind: m.kind, summary: "", payload: m.kind });
-      renderPendingDock();
+      redrawPending();
       break;
     case "plan_request":
       state.pending.set(m.plan_id, { request_id: m.plan_id, kind: { type: "plan", plan_id: m.plan_id }, summary: m.task, payload: { task: m.task } });
-      renderPendingDock();
+      redrawPending();
       break;
     case "plan_ready":
       state.pending.set(m.plan_id, { request_id: m.plan_id, kind: { type: "plan", plan_id: m.plan_id }, summary: m.markdown, payload: { markdown: m.markdown } });
-      renderPendingDock();
+      redrawPending();
       break;
     case "ask_user_question":
       state.pending.set(m.request_id, { request_id: m.request_id, kind: { type: "question" }, summary: "", payload: { questions: m.questions || [] } });
-      renderPendingDock();
+      redrawPending();
       break;
     case "ask_user_input":
       state.pending.set(m.request_id, { request_id: m.request_id, kind: { type: "ask_user" }, summary: m.prompt, payload: m });
-      renderPendingDock();
+      redrawPending();
       break;
     case "mcp_elicitation":
       state.pending.set(m.request_id, { request_id: m.request_id, kind: { type: "mcp_elicitation" }, summary: m.message, payload: m });
-      renderPendingDock();
+      redrawPending();
       break;
     case "interaction_resolved":
       state.pending.delete(m.request_id);
-      renderPendingDock();
+      redrawPending();
       break;
     case "pending_interactions":
       state.pending.clear();
       for (const it of m.interactions || []) state.pending.set(it.request_id, it);
-      renderPendingDock();
+      redrawPending();
       break;
     case "permission_mode_changed":
       state.permissionMode = m.to || state.permissionMode;
@@ -423,22 +437,26 @@ function handleEvent(ev) {
       updateChatChrome();
       break;
     case "context_compacted":
-      appendMsg("msg-system", `上下文已压缩（移除 ${m.removed_messages || 0} 条）`);
+      appendSystem(`上下文已压缩（移除 ${m.removed_messages || 0} 条）`);
       break;
     case "custom":
       if (m.kind === "zhuye.remote_user_input" && m.payload?.text) {
         const subId = m.payload.submission_id;
         if (!subId || !state.seenSubmissions.has(subId)) {
           if (subId) state.seenSubmissions.add(subId);
-          appendMsg("msg-user", m.payload.text);
+          clearEmptyIfPresent();
+          state.lastToolGroup = null;
+          $("chat-messages").appendChild(createUserTurn(m.payload.text, false, state.turnCount++));
+          refreshTurnNavigator($("turn-nav"), $("chat-messages"));
+          scrollChatBottom();
         }
       }
       break;
     case "error":
-      appendMsg("msg-error", `[${m.code || "error"}] ${m.message || "未知错误"}`);
+      appendError(`[${m.code || "error"}] ${m.message || "未知错误"}`);
       break;
     case "stream_error":
-      appendMsg("msg-system", `流式重试中：${m.message || m.code || ""}`);
+      appendSystem(`流式重试中 · ${m.message || m.code || ""}`);
       break;
     default:
       break;
@@ -460,7 +478,9 @@ async function openSession(info) {
   state.pending.clear();
   state.running = Boolean(info.running);
   state.seenSubmissions.clear();
+  state.stickBottom = true;
   updateChatChrome();
+  renderSessions();
   switchTab("chat");
 
   if (info.sid) {
@@ -474,18 +494,18 @@ async function openSession(info) {
       state.pending.clear();
       for (const it of snap.pending_interactions || []) state.pending.set(it.request_id, it);
       renderSnapshotRecords(snap.records || [], snap.in_flight_preview || null);
-      renderPendingDock();
+      redrawPending();
       updateChatChrome();
     } catch (e) {
-      appendMsg("msg-error", `拉取会话快照失败：${e.message}`);
+      appendError(`拉取会话快照失败：${e.message}`);
     }
   } else {
-    $("chat-messages").replaceChildren(el("div", { class: "empty-hint", text: "发送第一条消息开始新会话" }));
-    renderPendingDock();
+    renderEmptyChat("新会话", "输入消息即可在所选工作区启动远端 Agent 对话。");
+    redrawPending();
   }
 
   if (info.readonly) {
-    setConn("warn", "当前桌面端正在查看另一台远端主机（只读）");
+    setConn("warn", "正在查看另一台远端主机（只读）");
     return;
   }
   connectSessionWs();
@@ -501,19 +521,19 @@ function connectSessionWs() {
   if (s.slot === "foreground" || s.slot === "background") params.set("live", "1");
   const sock = new WebSocket(`${proto}//${location.host}/v1/ws/session?${params.toString()}`);
   state.ws = sock;
-  setConn("warn", "正在同步会话流…");
+  setConn("warn", "正在连接会话流…");
 
   sock.onopen = () => {
     state.wsRetry = 0;
-    setConn("ok", `${state.bootstrap?.host_name || "Desktop"} · 实时已连接`);
+    setConn("ok", `${state.bootstrap?.host_name || "Desktop"} · 实时已同步`);
   };
   sock.onmessage = (ev) => {
     try { handleEvent(JSON.parse(ev.data)); } catch (_) {}
   };
   sock.onclose = () => {
     if (state.ws !== sock) return;
-    setConn("warn", "连接断开，准备重连…");
     const delay = Math.min(10000, 800 * (2 ** state.wsRetry));
+    setConn("warn", `连接断开，${Math.round(delay / 1000)}s 后重连…`);
     state.wsRetry += 1;
     state.wsTimer = setTimeout(() => {
       if (state.activeSession && state.ws === sock) connectSessionWs();
@@ -521,63 +541,92 @@ function connectSessionWs() {
   };
 }
 
+function buildLiveCard(s) {
+  const slotLbl = { foreground: "前台", background: "后台", hosted: "独立", remote: "远端" }[s.slot] || s.slot;
+  return el(
+    "button",
+    {
+      class: `session-card${state.activeSession?.sid === s.sessionId ? " selected" : ""}`,
+      type: "button",
+      onClick: () => openSession({
+        sid: s.sessionId, workspace: s.workspace, title: s.title || s.sessionId,
+        slot: s.slot, running: s.running, readonly: s.readonly,
+      }),
+    },
+    el("div", { class: "session-card-top" },
+      s.running ? el("span", { class: "pulse-dot" }) : null,
+      el("span", { class: "session-title", text: s.title || s.sessionId }),
+      s.pendingCount > 0 ? el("span", { class: "nav-badge", text: String(s.pendingCount) }) : null
+    ),
+    el("div", { class: "session-meta" },
+      el("span", { class: `badge${s.slot === "foreground" ? " badge-accent" : ""}`, text: slotLbl }),
+      el("span", { class: "truncate", text: s.model || (s.workspace || "").split(/[\\/]/).pop() || "" })
+    )
+  );
+}
+
+function buildHistoryCard(h) {
+  return el(
+    "button",
+    {
+      class: `session-card${state.activeSession?.sid === h.session_id ? " selected" : ""}`,
+      type: "button",
+      onClick: () => openSession({
+        sid: h.session_id, workspace: h.workspace || state.activeWorkspace,
+        title: h.title || h.session_id, slot: "hosted", running: false, readonly: false,
+      }),
+    },
+    el("div", { class: "session-card-top" },
+      el("span", { class: "session-title", text: h.title || h.session_id })
+    ),
+    el("div", { class: "session-meta" },
+      el("span", { class: "truncate", text: `${h.model || "default"} · ${h.message_count || 0} 条` })
+    )
+  );
+}
+
 function renderSessions() {
-  const liveBox = $("live-sessions-list");
-  if (!state.liveSessions.length) {
-    liveBox.replaceChildren(el("div", { class: "empty-hint", text: "当前桌面端暂无打开的会话" }));
-  } else {
-    liveBox.replaceChildren(...state.liveSessions.map((s) =>
-      el("div", {
-        class: `card clickable ${state.activeSession?.sid === s.sessionId ? "selected" : ""}`,
-        onClick: () => openSession({
-          sid: s.sessionId, workspace: s.workspace, title: s.title || s.sessionId,
-          slot: s.slot, running: s.running, readonly: s.readonly,
-        }),
-      },
-      el("div", { class: "card-title-row" },
-        el("span", { class: "card-title", text: s.title || s.sessionId }),
-        el("div", { class: "row-gap" },
-          s.slot === "foreground"
-            ? el("span", { class: "badge badge-accent", text: "前台" })
-            : el("span", { class: "badge", text: { background: "后台", hosted: "独立", remote: "远端只读" }[s.slot] || s.slot }),
-          s.running ? el("span", { class: "badge badge-ok", text: "运行中" }) : null,
-          s.pendingCount > 0 ? el("span", { class: "badge badge-warn", text: `待审批 ${s.pendingCount}` }) : null
-        )
-      ),
-      el("div", { class: "card-sub", text: `${s.model || ""} · ${s.workspace || ""}` }))
-    ));
-  }
+  const fillList = (id, items, builder, emptyText) => {
+    const box = $(id);
+    if (!box) return;
+    if (!items.length) {
+      box.replaceChildren(el("div", { class: "empty-state" }, icon("sessions"), el("span", { text: emptyText })));
+      return;
+    }
+    box.replaceChildren(...items.map(builder));
+  };
+
+  fillList("live-sessions-list", state.liveSessions, buildLiveCard, "暂无打开的实时会话");
+  fillList("sb-live-list", state.liveSessions, buildLiveCard, "暂无实时会话");
+  fillList("history-sessions-list", state.historySessions, buildHistoryCard, "暂无历史会话");
+  fillList("sb-history-list", state.historySessions, buildHistoryCard, "暂无历史会话");
 
   const wsBar = $("workspaces-bar");
-  wsBar.replaceChildren(...state.workspaces.map((w) =>
-    el("button", {
-      class: `pill-btn ${state.activeWorkspace === w.path ? "primary" : ""}`,
-      type: "button",
-      text: w.label || w.path,
-      onClick: () => {
-        state.activeWorkspace = w.path;
-        renderSessions();
-        loadHistory();
-      },
-    })
-  ));
+  wsBar.replaceChildren(
+    ...state.workspaces.map((w) =>
+      el(
+        "button",
+        {
+          class: `ws-chip${state.activeWorkspace === w.path ? " active" : ""}`,
+          type: "button",
+          onClick: () => {
+            state.activeWorkspace = w.path;
+            renderSessions();
+            loadHistory();
+          },
+        },
+        icon("workspace", "ico-sm"),
+        el("span", { text: w.label || w.path.split(/[\\/]/).pop() || w.path })
+      )
+    )
+  );
 
-  const histBox = $("history-sessions-list");
-  if (!state.historySessions.length) {
-    histBox.replaceChildren(el("div", { class: "empty-hint", text: "暂无历史会话" }));
-  } else {
-    histBox.replaceChildren(...state.historySessions.map((h) =>
-      el("div", {
-        class: "card clickable",
-        onClick: () => openSession({
-          sid: h.session_id, workspace: h.workspace || state.activeWorkspace,
-          title: h.title || h.session_id, slot: "hosted", running: false, readonly: false,
-        }),
-      },
-      el("div", { class: "card-title", text: h.title || h.session_id }),
-      el("div", { class: "card-sub", text: `${h.model || ""} · ${h.message_count || 0} 条消息` }))
-    ));
-  }
+  const sel = $("sb-ws-select");
+  sel.replaceChildren(
+    ...state.workspaces.map((w) =>
+      el("option", { value: w.path, selected: state.activeWorkspace === w.path, text: w.label || w.path })
+    )
+  );
 }
 
 async function loadHistory() {
@@ -586,7 +635,7 @@ async function loadHistory() {
     state.historySessions = await apiGet(`/v1/sessions?workspace=${encodeURIComponent(state.activeWorkspace)}&limit=30`);
     renderSessions();
   } catch (e) {
-    toast(`拉取历史失败：${e.message}`);
+    toast(`拉取历史失败：${e.message}`, "err");
   }
 }
 
@@ -594,8 +643,12 @@ async function refreshAll() {
   try {
     const boot = await apiGet("/mobile/api/bootstrap");
     state.bootstrap = boot;
+    const hostLabel = boot.host_name || boot.dns_name || "Desktop";
+    $("sb-host").textContent = `${hostLabel} · v${boot.version}`;
     $("btn-logout").classList.toggle("hidden", !boot.auth_required);
-    setConn("ok", `${boot.host_name || boot.dns_name || "Desktop"} · v${boot.version}`);
+    $("btn-logout-sb").classList.toggle("hidden", !boot.auth_required);
+    setConn("ok", `${hostLabel} · v${boot.version}`);
+
     const [live, workspaces] = await Promise.all([
       apiGet("/mobile/api/live-sessions").catch(() => []),
       apiGet("/v1/workspaces").catch(() => []),
@@ -624,10 +677,35 @@ function submitComposer(isSteer) {
     ? sendOp({ type: "steer", priority: "now", items: [{ type: "text", text }] }, id)
     : sendOp({ type: "user_input", items: [{ type: "text", text }], thread_settings: {} }, id);
   if (sent) {
-    appendMsg("msg-user", isSteer ? `[引导] ${text}` : text);
+    clearEmptyIfPresent();
+    state.lastToolGroup = null;
+    $("chat-messages").appendChild(createUserTurn(text, isSteer, state.turnCount++));
+    refreshTurnNavigator($("turn-nav"), $("chat-messages"));
     inp.value = "";
     inp.style.height = "auto";
+    scrollChatBottom(true);
   }
+}
+
+function triggerNewSession() {
+  if (!state.workspaces.length) {
+    toast("桌面端暂未共享工作区", "err");
+    return;
+  }
+  if (state.workspaces.length === 1 || state.activeWorkspace) {
+    openSession({ sid: null, workspace: state.activeWorkspace || state.workspaces[0].path, title: "新建会话", slot: "hosted", running: false, readonly: false });
+    return;
+  }
+  openWorkspacePickerModal({
+    workspaces: state.workspaces,
+    currentPath: state.activeWorkspace,
+    onPick: (path) => {
+      state.activeWorkspace = path;
+      renderSessions();
+      loadHistory();
+      openSession({ sid: null, workspace: path, title: "新建会话", slot: "hosted", running: false, readonly: false });
+    },
+  });
 }
 
 function initVoice() {
@@ -639,35 +717,57 @@ function initVoice() {
     const rec = new SR();
     rec.lang = "zh-CN";
     rec.interimResults = false;
-    btn.textContent = "⏺";
+    btn.classList.add("active");
     rec.onresult = (ev) => {
       const t = ev.results?.[0]?.[0]?.transcript || "";
-      if (t) $("composer-input").value += ($("composer-input").value ? " " : "") + t;
+      if (t) {
+        const inp = $("composer-input");
+        inp.value += (inp.value ? " " : "") + t;
+      }
     };
-    rec.onend = () => { btn.textContent = "🎤"; };
-    rec.onerror = () => { btn.textContent = "🎤"; toast("语音识别失败"); };
+    rec.onend = () => btn.classList.remove("active");
+    rec.onerror = () => { btn.classList.remove("active"); toast("语音识别失败", "err"); };
     rec.start();
   });
 }
 
 function bindEvents() {
-  document.querySelectorAll(".tab-btn").forEach((b) => {
+  hydrateIcons();
+
+  document.querySelectorAll(".tab-btn, .seg-btn").forEach((b) => {
     b.addEventListener("click", () => switchTab(b.dataset.tab));
+  });
+  document.querySelectorAll("[data-theme-opt]").forEach((btn) => {
+    btn.addEventListener("click", () => applyTheme(btn.getAttribute("data-theme-opt")));
+  });
+
+  $("btn-toggle-sidebar").addEventListener("click", () => {
+    $("app").classList.toggle("sidebar-collapsed");
   });
   $("btn-refresh").addEventListener("click", refreshAll);
   $("btn-reload-sessions").addEventListener("click", refreshAll);
-  $("btn-new-session").addEventListener("click", () => {
-    if (!state.activeWorkspace) { toast("请先选择工作区"); return; }
-    openSession({ sid: null, workspace: state.activeWorkspace, title: "新建会话", slot: "hosted", running: false, readonly: false });
+  $("btn-new-session").addEventListener("click", triggerNewSession);
+  $("btn-sb-new").addEventListener("click", triggerNewSession);
+  $("sb-ws-select").addEventListener("change", (e) => {
+    state.activeWorkspace = e.target.value;
+    renderSessions();
+    loadHistory();
   });
+
   $("btn-send").addEventListener("click", () => submitComposer(false));
   $("btn-steer").addEventListener("click", () => submitComposer(true));
   $("btn-interrupt").addEventListener("click", () => sendOp({ type: "interrupt" }));
   $("btn-compact").addEventListener("click", () => sendOp({ type: "compact", instructions: null }));
   $("btn-rename").addEventListener("click", () => {
-    if (!canWrite()) return;
-    const title = prompt("输入新的会话标题：", state.activeSession?.title || "");
-    if (title && title.trim()) sendOp({ type: "rename_session", title: title.trim() });
+    if (!canWrite() || !state.activeSession) return;
+    openPromptModal({
+      title: "重命名会话",
+      description: "输入新的会话标题，将实时同步到桌面端。",
+      initialValue: state.activeSession.title || "",
+      placeholder: "输入标题…",
+      confirmText: "保存",
+      onConfirm: (nextTitle) => sendOp({ type: "rename_session", title: nextTitle }),
+    });
   });
   $("btn-perm-mode").addEventListener("click", () => {
     if (!canWrite()) return;
@@ -675,16 +775,29 @@ function bindEvents() {
     const next = order[(order.indexOf(state.permissionMode) + 1) % order.length];
     sendOp({ type: "set_permission_mode", mode: next });
   });
+
   $("composer-input").addEventListener("input", (e) => {
     e.target.style.height = "auto";
-    e.target.style.height = `${Math.min(140, e.target.scrollHeight)}px`;
+    e.target.style.height = `${Math.min(148, e.target.scrollHeight)}px`;
   });
   $("composer-input").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       submitComposer(false);
     }
   });
+
+  const chatScroll = $("chat-scroll");
+  chatScroll.addEventListener("scroll", () => {
+    const gap = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
+    state.stickBottom = gap < 90;
+    $("btn-scroll-bottom").classList.toggle("hidden", state.stickBottom);
+  });
+  $("btn-scroll-bottom").addEventListener("click", () => {
+    state.stickBottom = true;
+    scrollChatBottom(true);
+  });
+
   $("auth-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const tok = $("auth-token-input").value.trim();
@@ -697,29 +810,43 @@ function bindEvents() {
       showAuthModal(true, err.message);
     }
   });
-  $("btn-logout").addEventListener("click", async () => {
+
+  const doLogout = async () => {
     await apiPost("/mobile/api/logout", {}).catch(() => {});
     closeSessionWs();
     wsCtrl.closePty();
     showAuthModal(true);
-  });
-  $("btn-qr").addEventListener("click", () => {
+  };
+  $("btn-logout").addEventListener("click", doLogout);
+  $("btn-logout-sb").addEventListener("click", doLogout);
+
+  const openQr = () => {
     const shareUrl = `${location.origin}/mobile`;
     $("qr-img").src = `/mobile/api/qr.svg?url=${encodeURIComponent(shareUrl)}`;
     $("qr-url-text").textContent = shareUrl;
     $("qr-modal").classList.remove("hidden");
-  });
+  };
+  $("btn-qr").addEventListener("click", openQr);
+  $("btn-qr-sb").addEventListener("click", openQr);
   $("btn-qr-close").addEventListener("click", () => $("qr-modal").classList.add("hidden"));
-  $("btn-qr-copy").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(`${location.origin}/mobile`);
-      toast("已复制链接");
-    } catch (_) {
-      toast("请长按链接手动复制");
-    }
+  $("qr-modal").addEventListener("click", (e) => {
+    if (e.target === $("qr-modal")) $("qr-modal").classList.add("hidden");
   });
+  $("btn-qr-copy").addEventListener("click", () => copyToClipboard(`${location.origin}/mobile`, toast));
+
+  window.addEventListener("resize", () => {
+    if (isDesktop() && state.activeTab === "sessions") switchTab("chat");
+  });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", () => {
+      if (state.activeTab === "chat" && state.stickBottom) scrollChatBottom(true);
+    });
+  }
 }
 
+initTheme();
 bindEvents();
 initVoice();
+if (isDesktop()) switchTab("chat");
 refreshAll();

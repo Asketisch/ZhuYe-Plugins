@@ -1,24 +1,10 @@
-// 工作区（文件浏览/编辑、搜索、Git 状态/Diff/暂存/提交）与远程 PTY 终端模块。
-// 所有动态文本均通过 textContent 渲染，避免任何 XSS 风险。
+// Workspace (breadcrumb files, numbered highlighted viewer/editor, search highlights, grouped Git diffs)
+// and real VT/ANSI PTY terminal controller.
 
-export function el(tag, attrs, ...children) {
-  const node = document.createElement(tag);
-  if (attrs) {
-    for (const [k, v] of Object.entries(attrs)) {
-      if (v === null || v === undefined || v === false) continue;
-      if (k === "class") node.className = v;
-      else if (k === "onClick") node.addEventListener("click", v);
-      else if (k === "onChange") node.addEventListener("change", v);
-      else if (k === "text") node.textContent = v;
-      else node.setAttribute(k, v === true ? "" : String(v));
-    }
-  }
-  for (const ch of children) {
-    if (ch === null || ch === undefined || ch === false) continue;
-    node.appendChild(typeof ch === "string" ? document.createTextNode(ch) : ch);
-  }
-  return node;
-}
+import { copyToClipboard, el } from "/mobile/chat_items.js";
+import { highlightLines } from "/mobile/highlight.js";
+import { icon, iconForFilename, langFromFilename } from "/mobile/icons.js";
+import { createTerminalScreen } from "/mobile/terminal.js";
 
 function bytesToBase64(bytes) {
   let bin = "";
@@ -33,118 +19,91 @@ function base64ToBytes(b64) {
   return out;
 }
 
-function createTermBuffer(maxLines = 600) {
-  let lines = [""];
-  let row = 0;
-  let col = 0;
-  let escBuf = "";
+function fmtSize(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
 
-  function ensureRow(r) {
-    while (lines.length <= r) lines.push("");
-    if (lines.length > maxLines) {
-      const drop = lines.length - maxLines;
-      lines = lines.slice(drop);
-      row = Math.max(0, row - drop);
-    }
+function highlightMatchNode(text, query) {
+  const s = String(text || "");
+  const q = String(query || "").trim();
+  const frag = document.createDocumentFragment();
+  if (!q) { frag.appendChild(document.createTextNode(s)); return frag; }
+  const lowS = s.toLowerCase();
+  const lowQ = q.toLowerCase();
+  let pos = 0;
+  while (pos < s.length) {
+    const idx = lowS.indexOf(lowQ, pos);
+    if (idx === -1) { frag.appendChild(document.createTextNode(s.slice(pos))); break; }
+    if (idx > pos) frag.appendChild(document.createTextNode(s.slice(pos, idx)));
+    frag.appendChild(el("mark", { class: "search-mark", text: s.slice(idx, idx + q.length) }));
+    pos = idx + q.length;
   }
+  return frag;
+}
 
-  function writeChar(ch) {
-    ensureRow(row);
-    const cur = lines[row];
-    if (col < cur.length) {
-      lines[row] = cur.slice(0, col) + ch + cur.slice(col + 1);
-    } else if (col > cur.length) {
-      lines[row] = cur + " ".repeat(col - cur.length) + ch;
+function splitDiffByFile(rawDiff) {
+  const text = String(rawDiff || "").replace(/\r\n/g, "\n");
+  if (!text.trim()) return [];
+  const chunks = [];
+  let cur = null;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      if (cur) chunks.push(cur);
+      const m = line.match(/\s+b\/(.+)$/);
+      cur = { file: m ? m[1] : line.slice(11), lines: [line], add: 0, del: 0 };
     } else {
-      lines[row] = cur + ch;
-    }
-    col += 1;
-  }
-
-  function handleCsi(seq) {
-    const cmd = seq[seq.length - 1];
-    const param = seq.slice(0, -1);
-    if (cmd === "K") {
-      ensureRow(row);
-      if (param === "2") lines[row] = "";
-      else if (param === "1") lines[row] = " ".repeat(col) + lines[row].slice(col);
-      else lines[row] = lines[row].slice(0, col);
-    } else if (cmd === "J" && (param === "2" || param === "3")) {
-      lines = [""];
-      row = 0;
-      col = 0;
-    } else if (cmd === "G") {
-      const target = Math.max(1, parseInt(param || "1", 10) || 1);
-      col = target - 1;
+      if (!cur) cur = { file: "工作区变更", lines: [], add: 0, del: 0 };
+      cur.lines.push(line);
+      if (line.startsWith("+") && !line.startsWith("+++")) cur.add += 1;
+      else if (line.startsWith("-") && !line.startsWith("---")) cur.del += 1;
     }
   }
-
-  return {
-    clear() { lines = [""]; row = 0; col = 0; escBuf = ""; },
-    push(chunk) {
-      const s = escBuf + chunk;
-      escBuf = "";
-      let i = 0;
-      while (i < s.length) {
-        const ch = s[i];
-        if (ch === "\x1b") {
-          const next = s[i + 1];
-          if (next === undefined) { escBuf = "\x1b"; break; }
-          if (next === "[") {
-            let j = i + 2;
-            while (j < s.length && !/[A-Za-z]/.test(s[j])) j += 1;
-            if (j >= s.length) { escBuf = s.slice(i); break; }
-            handleCsi(s.slice(i + 2, j + 1));
-            i = j + 1;
-            continue;
-          }
-          if (next === "]") {
-            const end = s.indexOf("\x07", i + 2);
-            if (end === -1) { escBuf = s.slice(i); break; }
-            i = end + 1;
-            continue;
-          }
-          i += 2;
-          continue;
-        }
-        if (ch === "\r") col = 0;
-        else if (ch === "\n") { row += 1; col = 0; ensureRow(row); }
-        else if (ch === "\b") col = Math.max(0, col - 1);
-        else if (ch === "\t") { const next = (Math.floor(col / 4) + 1) * 4; while (col < next) writeChar(" "); }
-        else if (ch >= " ") writeChar(ch);
-        i += 1;
-      }
-      return lines.map((l) => l.trimEnd()).join("\n");
-    },
-  };
+  if (cur) chunks.push(cur);
+  return chunks;
 }
 
 export function createWorkspaceAndTerminal(ctx) {
   let curRel = "";
   let editingFile = null;
   let originalContent = "";
+  let isEditing = false;
   let ptyWs = null;
-  const termBuf = createTermBuffer(600);
+  let termFontPx = 12.5;
+  let termRaf = null;
+  const termScreen = createTerminalScreen(800);
   const utf8Dec = new TextDecoder("utf-8", { fatal: false });
   const utf8Enc = new TextEncoder();
 
   const $ = (id) => document.getElementById(id);
 
+  function setTermFont(pxVal) {
+    termFontPx = Math.max(10, Math.min(18, pxVal));
+    document.documentElement.style.setProperty("--term-fs", `${termFontPx}px`);
+    sendPtyResize();
+  }
+
   function measureTermSize() {
     const out = $("pty-output");
-    const probe = document.createElement("span");
-    probe.textContent = "MMMMMMMMMM";
-    probe.style.position = "absolute";
-    probe.style.visibility = "hidden";
-    probe.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-    probe.style.fontSize = "12px";
+    const probe = el("span", { class: "term-probe", text: "MMMMMMMMMM" });
     document.body.appendChild(probe);
-    const charW = Math.max(6, probe.getBoundingClientRect().width / 10);
+    const charW = Math.max(5.5, probe.getBoundingClientRect().width / 10);
     probe.remove();
     const usableW = Math.max(240, (out.clientWidth || window.innerWidth) - 24);
+    const lineH = Math.max(14, termFontPx * 1.48);
     const cols = Math.max(36, Math.floor(usableW / charW));
-    const rows = Math.max(12, Math.floor((out.clientHeight || 420) / 18));
+    const rows = Math.max(12, Math.floor((out.clientHeight || 420) / lineH));
     return { cols, rows };
+  }
+
+  function sendPtyResize() {
+    if (!ptyWs || ptyWs.readyState !== WebSocket.OPEN) return;
+    const { cols, rows } = measureTermSize();
+    ptyWs.send(JSON.stringify({ type: "resize", cols, rows }));
+    $("pty-status").textContent = `已连接 · ${cols}×${rows}`;
   }
 
   function setSubtab(name) {
@@ -158,14 +117,47 @@ export function createWorkspaceAndTerminal(ctx) {
     else if (name === "git") loadGit();
   }
 
+  function renderBreadcrumbs() {
+    const bar = $("fs-breadcrumbs");
+    const ws = ctx.getWorkspace();
+    const rootName = ws ? (ws.split(/[\\/]/).filter(Boolean).pop() || ws) : "工作区";
+    const parts = curRel ? curRel.replace(/\\/g, "/").split("/").filter(Boolean) : [];
+    const nodes = [
+      el("button", {
+        class: `crumb${!parts.length ? " current" : ""}`,
+        type: "button",
+        text: rootName,
+        onClick: () => loadDir(""),
+      }),
+    ];
+    let acc = "";
+    parts.forEach((seg, idx) => {
+      acc = acc ? `${acc}/${seg}` : seg;
+      const target = acc;
+      nodes.push(icon("chevronRight", "ico-sm"));
+      nodes.push(
+        el("button", {
+          class: `crumb${idx === parts.length - 1 ? " current" : ""}`,
+          type: "button",
+          text: seg,
+          onClick: () => loadDir(target),
+        })
+      );
+    });
+    bar.replaceChildren(...nodes);
+  }
+
   function refreshWorkspaceView() {
     const ws = ctx.getWorkspace();
-    $("ws-label").textContent = ws ? `工作区：${ws}` : "请先在「会话」页选择一个共享工作区";
+    $("ws-label").textContent = ws ? ws.split(/[\\/]/).filter(Boolean).pop() || ws : "未选择工作区";
+    $("ws-label").title = ws || "";
     const writable = ctx.canWrite();
     $("git-commit-box").classList.toggle("hidden", !writable || !ws);
     $("pty-readonly-banner").classList.toggle("hidden", ctx.canWrite() && ctx.canShare());
     if (!ws) {
-      $("fs-list").replaceChildren(el("div", { class: "empty-hint", text: "未选择工作区" }));
+      $("fs-list").replaceChildren(
+        el("div", { class: "empty-state" }, icon("workspace"), el("span", { text: "请先选择一个共享工作区" }))
+      );
       return;
     }
     const active = document.querySelector(".subtab.active")?.dataset.subtab || "files";
@@ -177,16 +169,12 @@ export function createWorkspaceAndTerminal(ctx) {
     const ws = ctx.getWorkspace();
     if (!ws) return;
     curRel = relPath || "";
-    $("fs-cur-path").textContent = curRel || ".";
+    renderBreadcrumbs();
     try {
-      const data = await ctx.apiPost("/v1/fs/list", {
-        workspace: ws,
-        path: curRel || null,
-        max_depth: 1,
-      });
+      const data = await ctx.apiPost("/v1/fs/list", { workspace: ws, path: curRel || null, max_depth: 1 });
       const items = Array.isArray(data) ? data : (data.entries || data.items || []);
       if (!items.length) {
-        $("fs-list").replaceChildren(el("div", { class: "empty-hint", text: "目录为空" }));
+        $("fs-list").replaceChildren(el("div", { class: "empty-state" }, icon("folderOpen"), el("span", { text: "目录为空" })));
         return;
       }
       items.sort((a, b) => {
@@ -199,20 +187,45 @@ export function createWorkspaceAndTerminal(ctx) {
         const isDir = Boolean(item.is_dir || item.isDir || item.kind === "dir");
         const p = item.path || item.name || "";
         const label = p.split(/[\\/]/).pop() || p;
+        const rowIcon = isDir ? icon("workspace", "ico-dir") : icon(iconForFilename(p), "ico-file");
         return el(
-          "div",
+          "button",
           {
-            class: "card clickable",
+            class: `fs-row${editingFile === p ? " active" : ""}`,
+            type: "button",
             onClick: () => (isDir ? loadDir(p) : openFile(p)),
           },
-          el("div", { class: "card-title", text: `${isDir ? "📁 " : "📄 "}${label}` }),
-          item.size !== undefined ? el("div", { class: "card-sub", text: `${item.size} B` }) : null
+          el("span", { class: "fs-row-left" }, rowIcon, el("span", { class: "fs-row-name", text: label })),
+          isDir ? icon("chevronRight", "ico-sm ico-file") : el("span", { class: "fs-row-meta", text: fmtSize(item.size) })
         );
       });
       $("fs-list").replaceChildren(...nodes);
     } catch (e) {
-      ctx.toast(`读取目录失败：${e.message}`);
+      ctx.toast(`读取目录失败：${e.message}`, "err");
     }
+  }
+
+  function renderNumberedCode(content, path) {
+    const box = $("file-viewer-code");
+    const lang = langFromFilename(path);
+    const frags = highlightLines(content, lang);
+    const wrap = el("div", { class: "code-numbered" });
+    const limit = Math.min(frags.length, 3000);
+    for (let i = 0; i < limit; i += 1) {
+      const txt = el("span", { class: "code-txt" });
+      txt.appendChild(frags[i]);
+      wrap.appendChild(el("div", { class: "code-ln-row" }, el("span", { class: "code-ln", text: String(i + 1) }), txt));
+    }
+    if (frags.length > limit) {
+      wrap.appendChild(el("div", { class: "code-ln-row" }, el("span", { class: "code-ln", text: "…" }), el("span", { class: "code-txt", text: `仅预览前 ${limit} 行` })));
+    }
+    box.replaceChildren(wrap);
+  }
+
+  function closeFileViewer() {
+    isEditing = false;
+    $("file-viewer").classList.add("hidden");
+    $("file-viewer-placeholder").classList.remove("hidden");
   }
 
   async function openFile(relPath) {
@@ -223,20 +236,29 @@ export function createWorkspaceAndTerminal(ctx) {
       const content = typeof data === "string" ? data : (data.content ?? "");
       editingFile = relPath;
       originalContent = content;
+      isEditing = false;
+
       $("file-viewer-path").textContent = relPath;
-      $("file-viewer-pre").textContent = data?.binary
-        ? `[二进制文件，大小 ${data.size} B，暂不支持在线文本编辑]`
-        : content;
-      $("file-viewer-pre").classList.remove("hidden");
+      if (data?.binary) {
+        $("file-viewer-code").replaceChildren(
+          el("div", { class: "empty-state" }, icon("file"), el("span", { text: `二进制文件（${fmtSize(data.size)}），暂不支持在线编辑` }))
+        );
+      } else {
+        renderNumberedCode(content, relPath);
+      }
+      $("file-viewer-code").classList.remove("hidden");
       $("file-viewer-edit").classList.add("hidden");
       $("file-viewer-edit").value = content;
       const canEditHere = ctx.canWrite() && !data?.binary && !data?.truncated;
       $("btn-file-edit").classList.toggle("hidden", !canEditHere);
-      if (data?.truncated) ctx.toast("文件已截断，仅支持只读预览");
       $("btn-file-save").classList.add("hidden");
+      $("btn-file-cancel").classList.add("hidden");
+      if (data?.truncated) ctx.toast("文件已截断，仅支持只读预览");
+
+      $("file-viewer-placeholder").classList.add("hidden");
       $("file-viewer").classList.remove("hidden");
     } catch (e) {
-      ctx.toast(`读取文件失败：${e.message}`);
+      ctx.toast(`读取文件失败：${e.message}`, "err");
     }
   }
 
@@ -247,70 +269,109 @@ export function createWorkspaceAndTerminal(ctx) {
       const next = $("file-viewer-edit").value;
       await ctx.apiPost("/v1/fs/write", { workspace: ws, path: editingFile, content: next });
       originalContent = next;
-      $("file-viewer-pre").textContent = next;
-      $("file-viewer-pre").classList.remove("hidden");
+      isEditing = false;
+      renderNumberedCode(next, editingFile);
+      $("file-viewer-code").classList.remove("hidden");
       $("file-viewer-edit").classList.add("hidden");
       $("btn-file-save").classList.add("hidden");
+      $("btn-file-cancel").classList.add("hidden");
       $("btn-file-edit").classList.toggle("hidden", !ctx.canWrite());
-      ctx.toast("已保存文件");
+      ctx.toast("已保存文件", "ok");
     } catch (e) {
-      ctx.toast(`保存失败：${e.message}`);
+      ctx.toast(`保存失败：${e.message}`, "err");
     }
   }
 
   async function runSearch(query) {
     const ws = ctx.getWorkspace();
-    if (!ws || !query.trim()) return;
+    const q = query.trim();
+    if (!ws || !q) return;
     try {
-      const data = await ctx.apiPost("/v1/search", {
-        workspace: ws,
-        query: query.trim(),
-        max_results: 40,
-      });
+      const data = await ctx.apiPost("/v1/search", { workspace: ws, query: q, max_results: 60 });
       const hits = Array.isArray(data) ? data : (data.matches || data.results || []);
+      $("search-count").textContent = hits.length ? `共 ${hits.length} 处匹配` : "";
       if (!hits.length) {
-        $("search-results").replaceChildren(el("div", { class: "empty-hint", text: "无匹配结果" }));
+        $("search-results").replaceChildren(el("div", { class: "empty-state" }, icon("search"), el("span", { text: "没有找到匹配结果" })));
         return;
       }
       const nodes = hits.map((h) => {
         const p = h.path || h.file || "";
         const line = h.line ?? h.line_number ?? "";
         const preview = h.snippet || h.preview || h.text || "";
+        const prevNode = el("div", { class: "mono-sm truncate" });
+        prevNode.appendChild(highlightMatchNode(preview, q));
         return el(
-          "div",
+          "button",
           {
-            class: "card clickable",
-            onClick: () => {
-              setSubtab("files");
-              openFile(p);
-            },
+            class: "search-hit",
+            type: "button",
+            onClick: () => { setSubtab("files"); openFile(p); },
           },
-          el("div", { class: "card-title", text: line ? `${p}:${line}` : p }),
-          preview ? el("div", { class: "card-sub", text: String(preview) }) : null
+          el("div", { class: "row-gap" }, icon(iconForFilename(p), "ico-sm ico-file"), el("span", { class: "session-title mono", text: line ? `${p}:${line}` : p })),
+          preview ? prevNode : null
         );
       });
       $("search-results").replaceChildren(...nodes);
     } catch (e) {
-      ctx.toast(`搜索失败：${e.message}`);
+      ctx.toast(`搜索失败：${e.message}`, "err");
     }
   }
 
-  function renderDiff(diffText) {
-    const box = $("git-diff-box");
-    const lines = String(diffText || "").split("\n");
-    if (!diffText || !lines.length) {
-      box.textContent = "（工作区无未提交变更）";
+  function renderDiffCards(rawDiff) {
+    const box = $("git-diff-list");
+    const files = splitDiffByFile(rawDiff);
+    if (!files.length) {
+      box.replaceChildren(el("div", { class: "empty-state" }, icon("gitBranch"), el("span", { text: "工作区无未提交变更" })));
       return;
     }
-    const frag = document.createDocumentFragment();
-    for (const line of lines.slice(0, 1200)) {
-      let cls = "";
-      if (line.startsWith("+") && !line.startsWith("+++")) cls = "diff-add";
-      else if (line.startsWith("-") && !line.startsWith("---")) cls = "diff-del";
-      else if (line.startsWith("@@") || line.startsWith("diff --git")) cls = "diff-hunk";
-      frag.appendChild(el("span", { class: cls, text: `${line}\n` }));
-    }
-    box.replaceChildren(frag);
+    const nodes = files.map((fileObj, idx) => {
+      const scroll = el("div", { class: "diff-scroll" });
+      let oldLn = 0;
+      let newLn = 0;
+      for (const line of fileObj.lines.slice(0, 600)) {
+        if (line.startsWith("@@")) {
+          const hm = line.match(/@@ -(\d+)(?:,\d+)? \+(\d+)/);
+          if (hm) { oldLn = Number(hm[1]); newLn = Number(hm[2]); }
+          scroll.appendChild(el("div", { class: "diff-line diff-hunk" }, el("span", { class: "diff-ln", text: "" }), el("span", { class: "diff-txt", text: line })));
+        } else if (line.startsWith("+") && !line.startsWith("+++")) {
+          scroll.appendChild(el("div", { class: "diff-line diff-add" }, el("span", { class: "diff-ln", text: String(newLn || "") }), el("span", { class: "diff-sig", text: "+" }), el("span", { class: "diff-txt", text: line.slice(1) })));
+          newLn += 1;
+        } else if (line.startsWith("-") && !line.startsWith("---")) {
+          scroll.appendChild(el("div", { class: "diff-line diff-del" }, el("span", { class: "diff-ln", text: String(oldLn || "") }), el("span", { class: "diff-sig", text: "-" }), el("span", { class: "diff-txt", text: line.slice(1) })));
+          oldLn += 1;
+        } else if (
+          line.startsWith("diff --git") ||
+          line.startsWith("index ") ||
+          line.startsWith("new file mode ") ||
+          line.startsWith("deleted file mode ") ||
+          line.startsWith("similarity index ") ||
+          line.startsWith("rename from ") ||
+          line.startsWith("rename to ") ||
+          line.startsWith("---") ||
+          line.startsWith("+++")
+        ) {
+          continue;
+        } else {
+          scroll.appendChild(el("div", { class: "diff-line" }, el("span", { class: "diff-ln", text: String(newLn || oldLn || "") }), el("span", { class: "diff-sig", text: " " }), el("span", { class: "diff-txt", text: line.startsWith(" ") ? line.slice(1) : line })));
+          if (oldLn) oldLn += 1;
+          if (newLn) newLn += 1;
+        }
+      }
+      return el(
+        "details",
+        { class: "diff-card", open: idx < 3 },
+        el("summary", null,
+          el("span", { class: "truncate", text: fileObj.file }),
+          el("span", { class: "row-gap" },
+            fileObj.add ? el("span", { class: "stat-add", text: `+${fileObj.add}` }) : null,
+            fileObj.del ? el("span", { class: "stat-del", text: `-${fileObj.del}` }) : null,
+            icon("chevronDown", "ico-sm")
+          )
+        ),
+        scroll
+      );
+    });
+    box.replaceChildren(...nodes);
   }
 
   async function loadGit() {
@@ -324,52 +385,60 @@ export function createWorkspaceAndTerminal(ctx) {
       ]);
       $("git-branch").textContent = status.branch || "HEAD";
       const entries = status.entries || status.files || [];
+      const listBox = $("git-status-list");
       if (!entries.length) {
-        $("git-status-list").replaceChildren(el("div", { class: "empty-hint", text: "工作区干净" }));
+        listBox.replaceChildren(el("div", { class: "empty-state" }, icon("check"), el("span", { text: "工作区干净，没有未提交修改" })));
       } else {
         const writable = ctx.canWrite();
-        const nodes = entries.map((f) => {
-          const p = f.path || "";
-          const staged = Boolean(f.staged);
-          const stat = `${f.status || "M"} ${f.added ? `+${f.added}` : ""} ${f.removed ? `-${f.removed}` : ""}`.trim();
+        const staged = entries.filter((e) => e.staged);
+        const unstaged = entries.filter((e) => !e.staged);
+        const renderGroup = (title, arr) => {
+          if (!arr.length) return null;
           return el(
             "div",
-            { class: "card" },
-            el(
-              "div",
-              { class: "card-title-row" },
-              el("span", { class: "mono-sm truncate", text: p }),
-              el(
-                "div",
-                { class: "row-gap" },
-                el("span", { class: `badge ${staged ? "badge-ok" : "badge-warn"}`, text: stat }),
-                writable
-                  ? el("button", {
-                      class: "pill-btn",
-                      type: "button",
-                      text: staged ? "取消暂存" : "暂存",
-                      onClick: async () => {
-                        try {
-                          await ctx.apiPost(staged ? "/v1/git/unstage" : "/v1/git/stage", {
-                            workspace: ws,
-                            paths: [p],
-                          });
-                          loadGit();
-                        } catch (err) {
-                          ctx.toast(err.message);
-                        }
-                      },
-                    })
-                  : null
-              )
+            null,
+            el("div", { class: "section-head" }, el("span", { class: "section-label", text: `${title} (${arr.length})` })),
+            el("div", { class: "session-list" },
+              ...arr.map((f) => {
+                const p = f.path || "";
+                const codeRaw = String(f.status || "M").trim()[0].toUpperCase();
+                const codeCls = "MADRU".includes(codeRaw) ? `git-code-${codeRaw}` : "git-code-M";
+                return el(
+                  "div",
+                  { class: "git-file-card" },
+                  el("div", { class: "git-file-head" },
+                    el("div", { class: "row-gap" },
+                      el("span", { class: `git-code-badge ${codeCls}`, text: codeRaw === "?" ? "U" : codeRaw }),
+                      el("span", { class: "mono-sm truncate", text: p })
+                    ),
+                    el("div", { class: "row-gap" },
+                      f.added ? el("span", { class: "stat-add", text: `+${f.added}` }) : null,
+                      f.removed ? el("span", { class: "stat-del", text: `-${f.removed}` }) : null,
+                      writable
+                        ? el("button", {
+                            class: "btn btn-sm",
+                            type: "button",
+                            text: f.staged ? "取消暂存" : "暂存",
+                            onClick: async () => {
+                              try {
+                                await ctx.apiPost(f.staged ? "/v1/git/unstage" : "/v1/git/stage", { workspace: ws, paths: [p] });
+                                loadGit();
+                              } catch (err) { ctx.toast(err.message, "err"); }
+                            },
+                          })
+                        : null
+                    )
+                  )
+                );
+              })
             )
           );
-        });
-        $("git-status-list").replaceChildren(...nodes);
+        };
+        listBox.replaceChildren(...[renderGroup("已暂存", staged), renderGroup("未暂存", unstaged)].filter(Boolean));
       }
-      renderDiff(typeof diff === "string" ? diff : (diff.diff || diff.output || ""));
+      renderDiffCards(typeof diff === "string" ? diff : (diff.diff || diff.output || ""));
     } catch (e) {
-      ctx.toast(`读取 Git 失败：${e.message}`);
+      ctx.toast(`读取 Git 失败：${e.message}`, "err");
     }
   }
 
@@ -380,23 +449,26 @@ export function createWorkspaceAndTerminal(ctx) {
     try {
       await ctx.apiPost("/v1/git/commit", { workspace: ws, message: msg });
       $("git-commit-msg").value = "";
-      ctx.toast("Git 提交完成");
+      ctx.toast("Git 提交完成", "ok");
       loadGit();
     } catch (e) {
-      ctx.toast(`提交失败：${e.message}`);
+      ctx.toast(`提交失败：${e.message}`, "err");
     }
+  }
+
+  function scheduleTermRender() {
+    if (termRaf) return;
+    termRaf = requestAnimationFrame(() => {
+      termRaf = null;
+      const out = $("pty-output");
+      termScreen.renderInto(out);
+      out.scrollTop = out.scrollHeight;
+    });
   }
 
   function sendPtyInput(text) {
     if (!ptyWs || ptyWs.readyState !== WebSocket.OPEN) return;
-    const b64 = bytesToBase64(utf8Enc.encode(text));
-    ptyWs.send(JSON.stringify({ type: "input", data_b64: b64 }));
-  }
-
-  function appendPtyText(text) {
-    const out = $("pty-output");
-    out.textContent = termBuf.push(text);
-    out.scrollTop = out.scrollHeight;
+    ptyWs.send(JSON.stringify({ type: "input", data_b64: bytesToBase64(utf8Enc.encode(text)) }));
   }
 
   function closePty() {
@@ -405,31 +477,27 @@ export function createWorkspaceAndTerminal(ctx) {
       ptyWs = null;
     }
     $("pty-status").textContent = "已断开";
+    $("pty-status").className = "badge";
     $("btn-pty-connect").classList.remove("hidden");
     $("btn-pty-close").classList.add("hidden");
   }
 
   function connectPty() {
     const ws = ctx.getWorkspace();
-    if (!ws) {
-      ctx.toast("请先在「会话」页选择工作区");
-      return;
-    }
-    if (!ctx.canWrite() || !ctx.canShare()) {
-      ctx.toast("当前桌面端未开启远程终端写入权限");
-      return;
-    }
+    if (!ws) { ctx.toast("请先选择工作区"); return; }
+    if (!ctx.canWrite() || !ctx.canShare()) { ctx.toast("当前桌面端未开启远程终端写入权限", "err"); return; }
     closePty();
-    termBuf.clear();
-    $("pty-output").textContent = "";
+    termScreen.clear();
+    $("pty-output").replaceChildren();
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const { cols, rows } = measureTermSize();
-    const url = `${proto}//${location.host}/v1/ws/pty?workspace=${encodeURIComponent(ws)}&cols=${cols}&rows=${rows}`;
-    const sock = new WebSocket(url);
+    const sock = new WebSocket(`${proto}//${location.host}/v1/ws/pty?workspace=${encodeURIComponent(ws)}&cols=${cols}&rows=${rows}`);
     ptyWs = sock;
     $("pty-status").textContent = "连接中…";
+    $("pty-status").className = "badge badge-warn";
     sock.onopen = () => {
-      $("pty-status").textContent = `已连接 (${cols}×${rows})`;
+      $("pty-status").textContent = `已连接 · ${cols}×${rows}`;
+      $("pty-status").className = "badge badge-ok";
       $("btn-pty-connect").classList.add("hidden");
       $("btn-pty-close").classList.remove("hidden");
     };
@@ -437,19 +505,20 @@ export function createWorkspaceAndTerminal(ctx) {
       try {
         const frame = JSON.parse(ev.data);
         if (frame.type === "output" && frame.data_b64) {
-          appendPtyText(utf8Dec.decode(base64ToBytes(frame.data_b64)));
+          termScreen.push(utf8Dec.decode(base64ToBytes(frame.data_b64)));
+          scheduleTermRender();
         } else if (frame.type === "error") {
-          appendPtyText(`\n[错误] ${frame.msg || "pty error"}\n`);
+          termScreen.push(`\r\n\x1b[31m[错误] ${frame.msg || "pty error"}\x1b[0m\r\n`);
+          scheduleTermRender();
         } else if (frame.type === "exit") {
-          appendPtyText(`\n[进程已退出 code=${frame.code ?? 0}]\n`);
+          termScreen.push(`\r\n\x1b[33m[进程已退出 code=${frame.code ?? 0}]\x1b[0m\r\n`);
+          scheduleTermRender();
           closePty();
         }
       } catch (_) {}
     };
-    sock.onclose = () => {
-      if (ptyWs === sock) closePty();
-    };
-    sock.onerror = () => ctx.toast("终端连接失败");
+    sock.onclose = () => { if (ptyWs === sock) closePty(); };
+    sock.onerror = () => ctx.toast("终端连接失败", "err");
   }
 
   function bindEvents() {
@@ -463,34 +532,36 @@ export function createWorkspaceAndTerminal(ctx) {
       loadDir(parts.join("/"));
     });
     $("btn-fs-reload").addEventListener("click", () => loadDir(curRel));
-    $("btn-file-close").addEventListener("click", () => $("file-viewer").classList.add("hidden"));
+    $("btn-file-close").addEventListener("click", closeFileViewer);
+    $("btn-file-copy").addEventListener("click", () => copyToClipboard(originalContent, ctx.toast));
     $("btn-file-edit").addEventListener("click", () => {
-      $("file-viewer-pre").classList.add("hidden");
+      isEditing = true;
+      $("file-viewer-code").classList.add("hidden");
       $("file-viewer-edit").value = originalContent;
       $("file-viewer-edit").classList.remove("hidden");
       $("btn-file-edit").classList.add("hidden");
       $("btn-file-save").classList.remove("hidden");
+      $("btn-file-cancel").classList.remove("hidden");
+    });
+    $("btn-file-cancel").addEventListener("click", () => {
+      isEditing = false;
+      $("file-viewer-edit").classList.add("hidden");
+      $("file-viewer-code").classList.remove("hidden");
+      $("btn-file-save").classList.add("hidden");
+      $("btn-file-cancel").classList.add("hidden");
+      $("btn-file-edit").classList.toggle("hidden", !ctx.canWrite());
     });
     $("btn-file-save").addEventListener("click", saveFile);
-    $("search-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      runSearch($("search-input").value);
-    });
+    $("search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch($("search-input").value); });
     $("btn-git-refresh").addEventListener("click", loadGit);
     $("btn-git-commit").addEventListener("click", commitGit);
     $("btn-pty-connect").addEventListener("click", connectPty);
     $("btn-pty-close").addEventListener("click", closePty);
-    $("btn-pty-clear").addEventListener("click", () => {
-      termBuf.clear();
-      $("pty-output").textContent = "";
-    });
-    window.addEventListener("resize", () => {
-      if (ptyWs && ptyWs.readyState === WebSocket.OPEN) {
-        const { cols, rows } = measureTermSize();
-        ptyWs.send(JSON.stringify({ type: "resize", cols, rows }));
-        $("pty-status").textContent = `已连接 (${cols}×${rows})`;
-      }
-    });
+    $("btn-pty-clear").addEventListener("click", () => { termScreen.clear(); $("pty-output").replaceChildren(); });
+    $("btn-pty-copy").addEventListener("click", () => copyToClipboard(termScreen.getPlainText(), ctx.toast));
+    $("btn-pty-zoom-in").addEventListener("click", () => setTermFont(termFontPx + 1));
+    $("btn-pty-zoom-out").addEventListener("click", () => setTermFont(termFontPx - 1));
+    window.addEventListener("resize", sendPtyResize);
     $("pty-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const input = $("pty-input");
@@ -502,6 +573,10 @@ export function createWorkspaceAndTerminal(ctx) {
         const raw = btn.dataset.key
           .replace("\\u0003", "\u0003")
           .replace("\\u0004", "\u0004")
+          .replace("\\u001b[A", "\u001b[A")
+          .replace("\\u001b[B", "\u001b[B")
+          .replace("\\u001b[C", "\u001b[C")
+          .replace("\\u001b[D", "\u001b[D")
           .replace("\\u001b", "\u001b")
           .replace("\\t", "\t");
         sendPtyInput(raw);

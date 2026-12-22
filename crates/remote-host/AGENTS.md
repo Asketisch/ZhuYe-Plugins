@@ -12,7 +12,7 @@
 | `src/http_client.rs` | `.no_proxy()` P2P 长连接复用 HTTP 客户端池（绕过系统本地代理直连 `100.64.0.0/10` / `*.ts.net`） |
 | `src/tailscale/` | 多候选二进制探测（macOS 原生 app 二进制优先）、3s 单命令 `status --json=true` 解析、`100.64.0.0/10` 网卡兜底与 WHOIS 同账户校验 |
 | `src/p2p/` | Multi-candidate P2P 探测（IPv4 -> MagicDNS -> IPv6）、6s DERP 超时、手动 IP 直连 `probe_manual_peer`、HTTP/WS 会话及 PTY 客户端 |
-| `src/server/` | 绑定 `0.0.0.0:4732` HTTP/1.1 Keep-Alive、WebSocket 与嵌入式移动端 PWA Web 服务（`auth.rs` / `http.rs` / `mobile_api.rs` / `web.rs` / `web/` / `ws_bridge.rs`），支持 Cookie 换取、同源 CSRF/CSWSH 防护、二维码 SVG 与实时会话/PTY/文件/Git 透传 |
+| `src/server/` | 绑定 `0.0.0.0:4732` HTTP/1.1 Keep-Alive 与 WebSocket 服务端，通过 `WsRelayHub` 与 `HostReverseReq` 透传本机工作区/会话/终端 |
 | `src/ssh/` | 跨平台 OpenSSH 传输、`known_hosts` 指纹核验、自包含 `AskpassGuard`、`gh-proxy` CLI 引导与宿主中继、模型配置同步、SSH 会话及 PTY |
 | `src/mcp.rs` | stdio JSON-RPC 2.0 工具服务（暴露 `tailscale_status`、`tailscale_probe_peer`、`remote_list_ssh_hosts`） |
 

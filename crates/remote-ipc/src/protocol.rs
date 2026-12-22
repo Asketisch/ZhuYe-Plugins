@@ -58,6 +58,8 @@ pub enum HostPushEvent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RemoteToHostMsg {
+    /// 子端首帧身份认证（携带宿主注入的随机 Token，供宿主常量时间校验后再下发 `Hello`）。
+    ClientAuth { token: String },
     /// 连接并鉴权成功，汇报版本与已绑定监听端口（若启用自启）。
     Ready {
         protocol_version: u32,

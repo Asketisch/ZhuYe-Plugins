@@ -1,12 +1,12 @@
 {
-  "name": "ZhuYe Mobile",
+  "name": "ZhuYe Remote",
   "short_name": "ZhuYe",
   "description": "Tailscale 远程控制 ZhuYe-Desktop 实时会话、审批、文件、Git 与终端",
   "start_url": "/mobile",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#0f1117",
-  "theme_color": "#0f1117",
+  "orientation": "any",
+  "background_color": "#171717",
+  "theme_color": "#171717",
   "icons": [
     {
       "src": "/mobile/icon.svg",

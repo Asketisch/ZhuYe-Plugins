@@ -99,6 +99,10 @@ def run_e2e(ctx: E2EContext) -> None:
             )
             try:
                 ipc.accept(timeout=8.0)
+                auth_msg = ipc.recv(timeout=8.0)
+                assert auth_msg.get("kind") == "client_auth" and auth_msg.get("token") == ipc_token, (
+                    f"expected client_auth with token, got {auth_msg}"
+                )
                 ipc.send(
                     {
                         "kind": "hello",
@@ -202,14 +206,33 @@ def run_e2e(ctx: E2EContext) -> None:
                 assert result_box["body"]["status"] == "ok", result_box["body"]
                 assert result_box["body"]["mobile_web_enabled"] is True, result_box["body"]
 
-                # Probe mobile web shell HTML security headers (no inline <script>)
+                # Probe mobile web shell HTML security headers (no inline <script>/<style>) & all split assets
                 mob_root = f"http://127.0.0.1:{status_port}/mobile"
                 with urllib.request.urlopen(mob_root, timeout=5) as r:
                     html = r.read().decode("utf-8")
                     assert r.status == 200
                     assert "default-src 'self'" in (r.headers.get("Content-Security-Policy") or "")
                     assert r.headers.get("X-Content-Type-Options") == "nosniff"
-                    assert "<script>" not in html
+                    assert "<script>" not in html and "<style>" not in html
+                    assert "/mobile/style.css" not in html
+
+                for asset_path, want_ct in [
+                    ("/mobile/tokens.css", "text/css"),
+                    ("/mobile/layout.css", "text/css"),
+                    ("/mobile/markdown.css", "text/css"),
+                    ("/mobile/views.css", "text/css"),
+                    ("/mobile/app.js", "application/javascript"),
+                    ("/mobile/app_workspace.js", "application/javascript"),
+                    ("/mobile/chat_items.js", "application/javascript"),
+                    ("/mobile/highlight.js", "application/javascript"),
+                    ("/mobile/icons.js", "application/javascript"),
+                    ("/mobile/markdown.js", "application/javascript"),
+                    ("/mobile/modals.js", "application/javascript"),
+                    ("/mobile/terminal.js", "application/javascript"),
+                ]:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{status_port}{asset_path}", timeout=3) as r:
+                        assert r.status == 200, (asset_path, r.status)
+                        assert want_ct in (r.headers.get("Content-Type") or ""), (asset_path, r.headers.get("Content-Type"))
 
                 # Unauthenticated /mobile/api/live-sessions -> 401
                 try:

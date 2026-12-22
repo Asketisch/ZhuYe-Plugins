@@ -16,7 +16,6 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{RwLock, watch};
 use zhuye_remote_ipc::{HostReverseReq, HostReverseResp, SidecarPushEvent, TailscaleStatus};
@@ -26,8 +25,8 @@ use self::auth::{
     parse_query_map, verify_same_origin,
 };
 use self::http::{
-    KEEPALIVE_IDLE_TIMEOUT, MAX_BODY_BYTES, parse_http_headers, peek_headers, write_json_response,
-    write_json_with_headers, write_unauthorized,
+    KEEPALIVE_IDLE_TIMEOUT, parse_http_headers, peek_headers, read_request_body,
+    write_json_response, write_json_with_headers, write_unauthorized,
 };
 use self::mobile_api::{
     build_identity_json, dispatch_mobile_api, handle_mobile_auth, handle_mobile_logout,
@@ -162,26 +161,6 @@ pub async fn start_with_options(
     });
 
     Ok((bound, stop_tx))
-}
-
-async fn read_request_body(
-    stream: &mut TcpStream,
-    parsed: &self::http::ParsedHeader,
-) -> Result<Vec<u8>, (u16, String)> {
-    if parsed.is_chunked {
-        return Err(json_err(501, "chunked transfer encoding not supported"));
-    }
-    if parsed.content_length > MAX_BODY_BYTES {
-        return Err(json_err(413, "request body too large"));
-    }
-    let mut raw = vec![0u8; parsed.header_end + parsed.content_length];
-    if tokio::time::timeout(Duration::from_secs(15), stream.read_exact(&mut raw))
-        .await
-        .is_err()
-    {
-        return Err(json_err(400, "request body timeout"));
-    }
-    Ok(raw[parsed.header_end..].to_vec())
 }
 
 async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<ServerContext>) {

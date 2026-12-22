@@ -136,7 +136,7 @@ async fn token_only_auth_and_mobile_web_cookie_csrf_and_toggle() {
         .await
         .expect("bind");
 
-    // 1) 未带 Token 访问首页允许返回纯静态登录壳 HTML，含严格 CSP 且无内联脚本。
+    // 1) 未带 Token 访问首页允许返回纯静态登录壳 HTML，含严格 CSP 且无内联脚本/样式。
     let html = send_raw_http(
         port,
         "GET /mobile HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
@@ -146,6 +146,35 @@ async fn token_only_auth_and_mobile_web_cookie_csrf_and_toggle() {
     assert!(html.contains("Content-Security-Policy: default-src 'self'"));
     assert!(html.contains("X-Content-Type-Options: nosniff"));
     assert!(!html.contains("<script>"));
+    assert!(!html.contains("<style>"));
+    assert!(!html.contains("/mobile/style.css"));
+
+    // 1b) 所有拆分的 CSS / JS 模块静态路由均可 200 访问。
+    for (asset_path, expected_ct) in [
+        ("/mobile/tokens.css", "text/css"),
+        ("/mobile/layout.css", "text/css"),
+        ("/mobile/markdown.css", "text/css"),
+        ("/mobile/views.css", "text/css"),
+        ("/mobile/app.js", "application/javascript"),
+        ("/mobile/app_workspace.js", "application/javascript"),
+        ("/mobile/chat_items.js", "application/javascript"),
+        ("/mobile/highlight.js", "application/javascript"),
+        ("/mobile/icons.js", "application/javascript"),
+        ("/mobile/markdown.js", "application/javascript"),
+        ("/mobile/modals.js", "application/javascript"),
+        ("/mobile/terminal.js", "application/javascript"),
+    ] {
+        let resp = send_raw_http(
+            port,
+            &format!("GET {asset_path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
+        )
+        .await;
+        assert!(
+            resp.starts_with("HTTP/1.1 200 OK") && resp.contains(expected_ct),
+            "asset {asset_path} unexpected response: {}",
+            &resp[..resp.len().min(200)]
+        );
+    }
 
     // 2) 未带 Token 访问受保护 API 返回 401。
     let unauth = send_raw_http(

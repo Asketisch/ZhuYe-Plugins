@@ -1534,7 +1534,7 @@
     {
       "dir": "remote-connect",
       "name": "remote-connect",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "kind": "binary-release",
       "hosts": [
         "desktop"
@@ -1543,7 +1543,7 @@
       "short_en": "Desktop-only: Tailscale P2P shared workspaces & SSH remote host Sidecar",
       "summary_zh": "远程连接扩展：提供 Tailscale P2P 同账号工作区/会话协同共享与 SSH 远端主机接入独立 Sidecar 进程（仅 ZhuYe-Desktop 使用）",
       "summary_en": "Remote connect extension: standalone Sidecar for Tailscale P2P workspace sharing & SSH remote hosts (ZhuYe-Desktop only)",
-      "release_tag": "remote-connect-v0.1.3",
+      "release_tag": "remote-connect-v0.1.4",
       "targets": [
         "aarch64-apple-darwin",
         "x86_64-apple-darwin",
@@ -1558,14 +1558,14 @@
         "zhuye-remote-host"
       ],
       "assets": [
-        "zhuye-plugin-remote-connect-0.1.3-aarch64-apple-darwin.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.3-x86_64-apple-darwin.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.3-x86_64-unknown-linux-gnu.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.3-aarch64-unknown-linux-gnu.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.3-x86_64-pc-windows-msvc.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.3-x86_64-pc-windows-msvc.zip",
-        "zhuye-plugin-remote-connect-0.1.3-aarch64-pc-windows-msvc.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.3-aarch64-pc-windows-msvc.zip"
+        "zhuye-plugin-remote-connect-0.1.4-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-remote-connect-0.1.4-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-aarch64-pc-windows-msvc.zip"
       ]
     },
     {

@@ -2,13 +2,13 @@
 
 use std::time::Duration;
 
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use super::auth::json_err;
 
 const MAX_HEADER_BYTES: usize = 16 * 1024;
-pub(super) const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 pub(super) const KEEPALIVE_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 
 pub(super) struct ParsedHeader {
@@ -271,4 +271,25 @@ pub(super) async fn write_redirect(
         keep_alive,
     )
     .await
+}
+
+/// 按请求头长度读取并校验完整 HTTP 请求体，拒绝 chunked 与超限载荷。
+pub(super) async fn read_request_body(
+    stream: &mut TcpStream,
+    parsed: &ParsedHeader,
+) -> Result<Vec<u8>, (u16, String)> {
+    if parsed.is_chunked {
+        return Err(json_err(501, "chunked transfer encoding not supported"));
+    }
+    if parsed.content_length > MAX_BODY_BYTES {
+        return Err(json_err(413, "request body too large"));
+    }
+    let mut raw = vec![0u8; parsed.header_end + parsed.content_length];
+    if tokio::time::timeout(Duration::from_secs(15), stream.read_exact(&mut raw))
+        .await
+        .is_err()
+    {
+        return Err(json_err(400, "request body timeout"));
+    }
+    Ok(raw[parsed.header_end..].to_vec())
 }

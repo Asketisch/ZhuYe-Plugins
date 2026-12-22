@@ -3,187 +3,430 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#0f1117">
+  <meta name="theme-color" content="#171717">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>ZhuYe Mobile</title>
+  <title>ZhuYe Remote</title>
   <link rel="manifest" href="/mobile/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/mobile/icon.svg">
   <link rel="apple-touch-icon" href="/mobile/icon.svg">
-  <link rel="stylesheet" href="/mobile/style.css">
+  <link rel="stylesheet" href="/mobile/tokens.css">
+  <link rel="stylesheet" href="/mobile/layout.css">
+  <link rel="stylesheet" href="/mobile/markdown.css">
+  <link rel="stylesheet" href="/mobile/views.css">
 </head>
 <body>
   <div id="app" class="app-shell">
-    <header class="topbar">
-      <div class="topbar-left">
-        <span id="conn-dot" class="dot dot-idle" aria-label="连接状态"></span>
-        <div class="topbar-meta">
-          <div id="topbar-title" class="topbar-title">ZhuYe Mobile</div>
-          <div id="topbar-sub" class="topbar-sub">正在连接 Tailscale 节点…</div>
-        </div>
-      </div>
-      <div class="topbar-actions">
-        <button id="btn-qr" class="icon-btn" type="button" title="扫码分享">QR</button>
-        <button id="btn-refresh" class="icon-btn" type="button" title="刷新">刷新</button>
-        <button id="btn-logout" class="icon-btn hidden" type="button" title="退出口令">退出</button>
-      </div>
-    </header>
-
-    <main class="main-area">
-      <section id="view-sessions" class="view active">
-        <div class="panel-header">
-          <h2>实时会话（Desktop）</h2>
-          <button id="btn-reload-sessions" class="pill-btn" type="button">刷新列表</button>
-        </div>
-        <div id="live-sessions-list" class="card-list"></div>
-
-        <div class="panel-header spaced">
-          <h2>共享工作区与历史</h2>
-          <button id="btn-new-session" class="pill-btn primary" type="button">+ 新建会话</button>
-        </div>
-        <div id="workspaces-bar" class="chips-row"></div>
-        <div id="history-sessions-list" class="card-list"></div>
-      </section>
-
-      <section id="view-chat" class="view">
-        <div class="chat-status-bar">
-          <span id="chat-slot-badge" class="badge">未选择</span>
-          <button id="btn-perm-mode" class="badge clickable" type="button">mode: auto</button>
-          <button id="btn-compact" class="badge clickable" type="button">压缩</button>
-          <button id="btn-rename" class="badge clickable" type="button">重命名</button>
-          <span id="chat-running-badge" class="badge badge-ok hidden">运行中…</span>
-        </div>
-        <div id="readonly-banner" class="banner banner-warn hidden">
-          当前桌面端已关闭远程写入与交互权限（只读模式）。
-        </div>
-        <div id="chat-messages" class="chat-scroll"></div>
-        <div id="pending-dock" class="pending-dock"></div>
-        <div class="composer">
-          <textarea id="composer-input" rows="1" placeholder="输入消息发送到当前会话…"></textarea>
-          <div class="composer-buttons">
-            <button id="btn-voice" class="pill-btn hidden" type="button" title="语音输入">🎤</button>
-            <button id="btn-steer" class="pill-btn warn hidden" type="button">引导</button>
-            <button id="btn-interrupt" class="pill-btn danger hidden" type="button">中断</button>
-            <button id="btn-send" class="pill-btn primary" type="button">发送</button>
+    <!-- Desktop permanent sidebar -->
+    <aside class="sidebar" aria-label="会话与工作区导航">
+      <div class="sidebar-brand">
+        <div class="brand-mark">
+          <img class="brand-logo" src="/mobile/icon.svg" alt="ZhuYe">
+          <div class="brand-text">
+            <span class="brand-name">ZhuYe Remote</span>
+            <span id="sb-host" class="brand-host">正在连接节点…</span>
           </div>
         </div>
-      </section>
+      </div>
 
-      <section id="view-workspace" class="view">
-        <div class="subtab-bar">
-          <button class="subtab active" data-subtab="files" type="button">文件</button>
-          <button class="subtab" data-subtab="search" type="button">搜索</button>
-          <button class="subtab" data-subtab="git" type="button">Git</button>
-        </div>
-        <div id="ws-label" class="ws-path-bar">未选择工作区</div>
+      <button id="btn-sb-new" class="sidebar-new-btn" type="button">
+        <span data-icon="plus" data-icon-size="ico-sm"></span>
+        <span>新建会话</span>
+      </button>
 
-        <div id="subview-files" class="subview active">
-          <div class="ws-toolbar">
-            <button id="btn-fs-up" class="pill-btn" type="button">↑ 上级</button>
-            <span id="fs-cur-path" class="mono-sm truncate">.</span>
-            <button id="btn-fs-reload" class="pill-btn" type="button">刷新</button>
+      <div class="sidebar-scroll">
+        <div>
+          <div class="section-head">
+            <span class="section-label">实时会话</span>
           </div>
-          <div id="fs-list" class="card-list"></div>
-          <div id="file-viewer" class="file-viewer hidden">
-            <div class="ws-toolbar">
-              <span id="file-viewer-path" class="mono-sm truncate"></span>
-              <div class="row-gap">
-                <button id="btn-file-edit" class="pill-btn hidden" type="button">编辑</button>
-                <button id="btn-file-save" class="pill-btn primary hidden" type="button">保存</button>
-                <button id="btn-file-close" class="pill-btn" type="button">关闭</button>
+          <div id="sb-live-list" class="session-list"></div>
+        </div>
+
+        <div>
+          <div class="section-head">
+            <span class="section-label">工作区与历史</span>
+          </div>
+          <select id="sb-ws-select" class="ws-select" aria-label="选择工作区"></select>
+          <div id="sb-history-list" class="session-list"></div>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="theme-switch" role="group" aria-label="外观主题">
+          <button class="theme-opt" data-theme-opt="auto" type="button" title="跟随系统">
+            <span data-icon="monitor" data-icon-size="ico-sm"></span>
+          </button>
+          <button class="theme-opt" data-theme-opt="light" type="button" title="浅色">
+            <span data-icon="sun" data-icon-size="ico-sm"></span>
+          </button>
+          <button class="theme-opt" data-theme-opt="dark" type="button" title="深色">
+            <span data-icon="moon" data-icon-size="ico-sm"></span>
+          </button>
+        </div>
+        <div class="row-gap">
+          <button id="btn-qr-sb" class="icon-btn" type="button" title="扫码打开">
+            <span data-icon="qr"></span>
+          </button>
+          <button id="btn-logout-sb" class="icon-btn hidden" type="button" title="退出口令">
+            <span data-icon="logout"></span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main stage -->
+    <div class="stage">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btn-toggle-sidebar" class="icon-btn desktop-only" type="button" title="切换侧栏" aria-label="切换侧栏">
+            <span data-icon="sidebar"></span>
+          </button>
+          <div class="topbar-meta">
+            <div id="topbar-title" class="topbar-title">ZhuYe Remote</div>
+            <div class="topbar-sub-row">
+              <span id="conn-dots" class="conn-dots" data-state="idle" aria-label="连接状态">
+                <span class="conn-dot"></span>
+                <span class="conn-dot"></span>
+                <span class="conn-dot"></span>
+              </span>
+              <span id="topbar-sub" class="topbar-sub">正在连接 Tailscale 节点…</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="seg-nav" role="tablist" aria-label="主视图切换">
+          <button class="seg-btn active" data-tab="chat" type="button">
+            <span data-icon="chat" data-icon-size="ico-sm"></span>
+            <span>对话</span>
+          </button>
+          <button class="seg-btn" data-tab="workspace" type="button">
+            <span data-icon="workspace" data-icon-size="ico-sm"></span>
+            <span>工作区</span>
+          </button>
+          <button class="seg-btn" data-tab="terminal" type="button">
+            <span data-icon="terminal" data-icon-size="ico-sm"></span>
+            <span>终端</span>
+          </button>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="btn-qr" class="icon-btn mobile-only" type="button" title="扫码分享" aria-label="扫码分享">
+            <span data-icon="qr"></span>
+          </button>
+          <button id="btn-refresh" class="icon-btn" type="button" title="刷新" aria-label="刷新">
+            <span data-icon="refresh"></span>
+          </button>
+          <button id="btn-logout" class="icon-btn hidden mobile-only" type="button" title="退出口令" aria-label="退出口令">
+            <span data-icon="logout"></span>
+          </button>
+        </div>
+      </header>
+
+      <main class="main-area">
+        <!-- Mobile Sessions View -->
+        <section id="view-sessions" class="view active">
+          <div class="sessions-wrap">
+            <div>
+              <div class="section-head">
+                <span class="section-label">实时会话 · Desktop</span>
+                <button id="btn-reload-sessions" class="btn btn-ghost btn-sm" type="button">刷新</button>
+              </div>
+              <div id="live-sessions-list" class="session-list"></div>
+            </div>
+
+            <div>
+              <div class="section-head">
+                <span class="section-label">共享工作区</span>
+                <button id="btn-new-session" class="btn btn-cta btn-sm btn-pill" type="button">
+                  <span data-icon="plus" data-icon-size="ico-sm"></span>
+                  <span>新建会话</span>
+                </button>
+              </div>
+              <div id="workspaces-bar" class="chips-row"></div>
+            </div>
+
+            <div>
+              <div class="section-head">
+                <span class="section-label">历史会话</span>
+              </div>
+              <div id="history-sessions-list" class="session-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Chat View -->
+        <section id="view-chat" class="view">
+          <div id="readonly-banner" class="banner banner-warn hidden">
+            <span data-icon="shield" data-icon-size="ico-sm"></span>
+            <span>当前桌面端已关闭远程写入与交互权限（只读模式）。</span>
+          </div>
+
+          <div class="chat-scroll-stage">
+            <div id="chat-scroll" class="chat-scroll">
+              <div id="chat-messages" class="chat-track">
+                <div class="chat-empty">
+                  <div class="chat-empty-mark"><span data-icon="sparkles" data-icon-size="ico-lg"></span></div>
+                  <h3>选择或新建会话</h3>
+                  <p>从会话列表挂载桌面端实时任务，或选择工作区开启新的远程协作对话。</p>
+                </div>
               </div>
             </div>
-            <pre id="file-viewer-pre" class="code-box"></pre>
-            <textarea id="file-viewer-edit" class="code-editor hidden"></textarea>
+
+            <nav id="turn-nav" class="turn-nav" aria-label="轮次导航"></nav>
+
+            <button id="btn-scroll-bottom" class="scroll-bottom-btn hidden" type="button" title="回到底部" aria-label="回到底部">
+              <span data-icon="arrowDown" data-icon-size="ico-sm"></span>
+            </button>
           </div>
-        </div>
 
-        <div id="subview-search" class="subview">
-          <form id="search-form" class="inline-form">
-            <input id="search-input" type="search" placeholder="搜索代码或文件名…">
-            <button class="pill-btn primary" type="submit">搜索</button>
-          </form>
-          <div id="search-results" class="card-list"></div>
-        </div>
+          <div id="pending-dock" class="pending-dock"></div>
 
-        <div id="subview-git" class="subview">
+          <div class="composer-area">
+            <div class="composer-shell">
+              <textarea id="composer-input" rows="1" placeholder="输入消息发送到当前会话…"></textarea>
+              <div class="composer-toolbar">
+                <div class="composer-meta-tools">
+                  <span id="chat-slot-badge" class="badge">未选择会话</span>
+                  <span id="chat-running-badge" class="badge badge-ok hidden">运行中</span>
+                  <button id="btn-perm-mode" class="meta-chip" type="button" title="切换权限模式">
+                    <span data-icon="shield"></span>
+                    <span id="btn-perm-mode-label">auto</span>
+                  </button>
+                  <button id="btn-compact" class="meta-chip" type="button" title="压缩上下文">
+                    <span data-icon="compress"></span>
+                    <span>压缩</span>
+                  </button>
+                  <button id="btn-rename" class="meta-chip" type="button" title="重命名会话">
+                    <span data-icon="edit"></span>
+                    <span>重命名</span>
+                  </button>
+                </div>
+                <div class="composer-send-tools">
+                  <button id="btn-voice" class="icon-btn hidden" type="button" title="语音输入" aria-label="语音输入">
+                    <span data-icon="mic"></span>
+                  </button>
+                  <button id="btn-steer" class="send-circle steer hidden" type="button" title="引导当前回合" aria-label="引导">
+                    <span data-icon="steer" data-icon-size="ico-sm"></span>
+                  </button>
+                  <button id="btn-interrupt" class="send-circle stop hidden" type="button" title="中断执行" aria-label="中断">
+                    <span data-icon="stop" data-icon-size="ico-sm"></span>
+                  </button>
+                  <button id="btn-send" class="send-circle" type="button" title="发送" aria-label="发送">
+                    <span data-icon="send" data-icon-size="ico-sm"></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Workspace View -->
+        <section id="view-workspace" class="view">
+          <div class="ws-header">
+            <div class="row-gap">
+              <span data-icon="workspace" data-icon-size="ico-sm" class="ico-dir"></span>
+              <span id="ws-label" class="mono-sm truncate">未选择工作区</span>
+            </div>
+            <div class="ws-subtabs" role="tablist">
+              <button class="subtab active" data-subtab="files" type="button">
+                <span data-icon="folderOpen"></span>
+                <span>文件</span>
+              </button>
+              <button class="subtab" data-subtab="search" type="button">
+                <span data-icon="search"></span>
+                <span>搜索</span>
+              </button>
+              <button class="subtab" data-subtab="git" type="button">
+                <span data-icon="gitBranch"></span>
+                <span>Git</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="ws-body">
+            <!-- Files split -->
+            <div id="subview-files" class="subview active">
+              <div class="files-split">
+                <div class="files-pane">
+                  <div class="ws-toolbar">
+                    <button id="btn-fs-up" class="icon-btn" type="button" title="返回上级" aria-label="返回上级">
+                      <span data-icon="chevronLeft"></span>
+                    </button>
+                    <div id="fs-breadcrumbs" class="breadcrumbs"></div>
+                    <button id="btn-fs-reload" class="icon-btn" type="button" title="刷新目录" aria-label="刷新目录">
+                      <span data-icon="refresh" data-icon-size="ico-sm"></span>
+                    </button>
+                  </div>
+                  <div id="fs-list" class="file-list-scroll"></div>
+                </div>
+
+                <div id="file-viewer-placeholder" class="empty-state desktop-only spacer">
+                  <span data-icon="code"></span>
+                  <span>选择左侧文件查看源码或在线编辑</span>
+                </div>
+
+                <div id="file-viewer" class="file-viewer hidden">
+                  <div class="ws-toolbar">
+                    <button id="btn-file-close" class="icon-btn mobile-only" type="button" title="返回列表" aria-label="返回列表">
+                      <span data-icon="chevronLeft"></span>
+                    </button>
+                    <span id="file-viewer-path" class="mono-sm truncate spacer"></span>
+                    <div class="row-gap">
+                      <button id="btn-file-copy" class="icon-btn" type="button" title="复制全文" aria-label="复制全文">
+                        <span data-icon="copy" data-icon-size="ico-sm"></span>
+                      </button>
+                      <button id="btn-file-edit" class="btn btn-sm hidden" type="button">编辑</button>
+                      <button id="btn-file-cancel" class="btn btn-ghost btn-sm hidden" type="button">取消</button>
+                      <button id="btn-file-save" class="btn btn-cta btn-sm hidden" type="button">保存</button>
+                    </div>
+                  </div>
+                  <div id="file-viewer-code" class="file-code-scroll"></div>
+                  <textarea id="file-viewer-edit" class="code-editor hidden" spellcheck="false"></textarea>
+                </div>
+              </div>
+            </div>
+
+            <!-- Search -->
+            <div id="subview-search" class="subview">
+              <form id="search-form" class="inline-form">
+                <input id="search-input" class="field" type="search" placeholder="搜索代码内容或文件名…">
+                <button class="btn btn-cta" type="submit">搜索</button>
+              </form>
+              <div class="pane-scroll">
+                <div id="search-count" class="section-label"></div>
+                <div id="search-results" class="session-list"></div>
+              </div>
+            </div>
+
+            <!-- Git -->
+            <div id="subview-git" class="subview">
+              <div class="ws-toolbar">
+                <div class="row-gap">
+                  <span data-icon="gitBranch" data-icon-size="ico-sm"></span>
+                  <span id="git-branch" class="badge">HEAD</span>
+                </div>
+                <button id="btn-git-refresh" class="btn btn-sm" type="button">刷新</button>
+              </div>
+              <div id="git-commit-box" class="inline-form hidden">
+                <input id="git-commit-msg" class="field" type="text" placeholder="输入 Commit 提交说明…">
+                <button id="btn-git-commit" class="btn btn-cta" type="button">提交</button>
+              </div>
+              <div class="pane-scroll">
+                <div id="git-status-list" class="session-list"></div>
+                <div class="section-head">
+                  <span class="section-label">工作区 Diff</span>
+                </div>
+                <div id="git-diff-list" class="session-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Terminal View -->
+        <section id="view-terminal" class="view">
           <div class="ws-toolbar">
-            <span id="git-branch" class="badge">HEAD</span>
-            <button id="btn-git-refresh" class="pill-btn" type="button">刷新</button>
+            <div class="row-gap">
+              <span id="pty-status" class="badge">未连接</span>
+            </div>
+            <div class="row-gap">
+              <button id="btn-pty-zoom-out" class="icon-btn" type="button" title="缩小字号" aria-label="缩小字号">
+                <span data-icon="minus" data-icon-size="ico-sm"></span>
+              </button>
+              <button id="btn-pty-zoom-in" class="icon-btn" type="button" title="放大字号" aria-label="放大字号">
+                <span data-icon="plus" data-icon-size="ico-sm"></span>
+              </button>
+              <button id="btn-pty-copy" class="icon-btn" type="button" title="复制终端文本" aria-label="复制终端文本">
+                <span data-icon="copy" data-icon-size="ico-sm"></span>
+              </button>
+              <button id="btn-pty-connect" class="btn btn-cta btn-sm" type="button">连接终端</button>
+              <button id="btn-pty-close" class="btn btn-danger btn-sm hidden" type="button">断开</button>
+            </div>
           </div>
-          <div id="git-commit-box" class="inline-form hidden">
-            <input id="git-commit-msg" type="text" placeholder="Commit 提交说明…">
-            <button id="btn-git-commit" class="pill-btn primary" type="button">提交</button>
+          <div id="pty-readonly-banner" class="banner banner-warn hidden">
+            <span data-icon="shield" data-icon-size="ico-sm"></span>
+            <span>终端需要桌面端同时开启「共享工作区」与「允许远端写入」。</span>
           </div>
-          <div id="git-status-list" class="card-list"></div>
-          <div class="panel-header spaced">
-            <h3>工作区 Diff</h3>
+          <div id="pty-output" class="term-viewport" role="log" aria-label="远程终端输出"></div>
+          <div class="term-keys">
+            <button class="key-btn" data-key="\u0003" type="button">Ctrl+C</button>
+            <button class="key-btn" data-key="\u0004" type="button">Ctrl+D</button>
+            <button class="key-btn" data-key="\u001b" type="button">Esc</button>
+            <button class="key-btn" data-key="\t" type="button">Tab</button>
+            <button class="key-btn" data-key="\u001b[A" type="button">↑</button>
+            <button class="key-btn" data-key="\u001b[B" type="button">↓</button>
+            <button class="key-btn" data-key="\u001b[D" type="button">←</button>
+            <button class="key-btn" data-key="\u001b[C" type="button">→</button>
+            <button class="key-btn" data-key="/" type="button">/</button>
+            <button class="key-btn" data-key="-" type="button">-</button>
+            <button class="key-btn" data-key="|" type="button">|</button>
+            <button id="btn-pty-clear" class="key-btn" type="button">清屏</button>
           </div>
-          <pre id="git-diff-box" class="diff-box"></pre>
-        </div>
-      </section>
+          <form id="pty-form" class="term-input-bar">
+            <span class="term-prompt-sig">$</span>
+            <input id="pty-input" class="field mono" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入命令回车执行…">
+            <button class="btn btn-cta" type="submit">执行</button>
+          </form>
+        </section>
+      </main>
 
-      <section id="view-terminal" class="view">
-        <div class="ws-toolbar">
-          <span id="pty-status" class="badge">未连接</span>
-          <div class="row-gap">
-            <button id="btn-pty-connect" class="pill-btn primary" type="button">连接终端</button>
-            <button id="btn-pty-close" class="pill-btn danger hidden" type="button">断开</button>
-          </div>
-        </div>
-        <div id="pty-readonly-banner" class="banner banner-warn hidden">
-          终端需要桌面端同时开启「共享工作区」与「允许远端写入」。
-        </div>
-        <pre id="pty-output" class="term-box"></pre>
-        <div class="term-keys">
-          <button class="key-btn" data-key="\u0003" type="button">Ctrl+C</button>
-          <button class="key-btn" data-key="\u0004" type="button">Ctrl+D</button>
-          <button class="key-btn" data-key="\u001b" type="button">Esc</button>
-          <button class="key-btn" data-key="\t" type="button">Tab</button>
-          <button class="key-btn" data-key="\u001b[A" type="button">↑</button>
-          <button class="key-btn" data-key="\u001b[B" type="button">↓</button>
-          <button id="btn-pty-clear" class="key-btn" type="button">清屏</button>
-        </div>
-        <form id="pty-form" class="inline-form">
-          <input id="pty-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入命令回车执行…">
-          <button class="pill-btn primary" type="submit">发送</button>
-        </form>
-      </section>
-    </main>
-
-    <nav class="tabbar" role="tablist">
-      <button class="tab-btn active" data-tab="sessions" type="button"><span>💬</span><span>会话</span></button>
-      <button class="tab-btn" data-tab="chat" type="button"><span>🤖</span><span>对话</span></button>
-      <button class="tab-btn" data-tab="workspace" type="button"><span>📁</span><span>工作区</span></button>
-      <button class="tab-btn" data-tab="terminal" type="button"><span>⌨️</span><span>终端</span></button>
-    </nav>
+      <!-- Mobile Bottom Tabbar -->
+      <nav class="tabbar" role="tablist" aria-label="底部导航">
+        <button class="tab-btn active" data-tab="sessions" type="button">
+          <span data-icon="sessions"></span>
+          <span>会话</span>
+        </button>
+        <button class="tab-btn" data-tab="chat" type="button">
+          <span data-icon="chat"></span>
+          <span>对话</span>
+          <span id="tab-chat-badge" class="nav-badge hidden">0</span>
+        </button>
+        <button class="tab-btn" data-tab="workspace" type="button">
+          <span data-icon="workspace"></span>
+          <span>工作区</span>
+        </button>
+        <button class="tab-btn" data-tab="terminal" type="button">
+          <span data-icon="terminal"></span>
+          <span>终端</span>
+        </button>
+      </nav>
+    </div>
   </div>
 
+  <!-- Auth modal -->
   <div id="auth-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
-      <h2>访问口令校验</h2>
-      <p>当前桌面端已启用 Bearer Token 鉴权，请输入口令以换取安全会话 Cookie。</p>
+      <div class="modal-head">
+        <h2>访问口令校验</h2>
+        <span data-icon="shield" data-icon-size="ico-lg"></span>
+      </div>
+      <p>当前桌面端已启用 Bearer Token 鉴权，请输入口令换取安全 HttpOnly 会话 Cookie。</p>
       <form id="auth-form" class="stack-form">
-        <input id="auth-token-input" type="password" autocomplete="current-password" placeholder="输入 Bearer Token">
+        <input id="auth-token-input" class="field" type="password" autocomplete="current-password" placeholder="输入 Bearer Token">
         <div id="auth-error" class="form-error hidden"></div>
-        <button class="pill-btn primary full" type="submit">解锁访问</button>
+        <button class="btn btn-cta btn-full" type="submit">解锁访问</button>
       </form>
     </div>
   </div>
 
+  <!-- QR Share modal -->
   <div id="qr-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card center">
-      <h2>手机扫码打开</h2>
-      <img id="qr-img" class="qr-img" alt="当前页面二维码">
-      <div id="qr-url-text" class="mono-sm break-all"></div>
-      <div class="row-gap center">
-        <button id="btn-qr-copy" class="pill-btn primary" type="button">复制链接</button>
-        <button id="btn-qr-close" class="pill-btn" type="button">关闭</button>
+      <div class="modal-head">
+        <h2>手机扫码打开</h2>
+        <button id="btn-qr-close" class="icon-btn" type="button" aria-label="关闭">
+          <span data-icon="x"></span>
+        </button>
       </div>
+      <div class="qr-frame">
+        <img id="qr-img" class="qr-img" alt="当前页面二维码">
+      </div>
+      <div id="qr-url-text" class="qr-url-box"></div>
+      <button id="btn-qr-copy" class="btn btn-cta btn-full" type="button">复制访问链接</button>
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <div id="modal-root"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script type="module" src="/mobile/app.js"></script>
 </body>
 </html>
