@@ -1133,6 +1133,76 @@ short_en = "Desktop-only: Tailscale P2P shared workspaces & SSH remote host Side
 summary_zh = "远程连接扩展：提供 Tailscale P2P 同账号工作区/会话协同共享与 SSH 远端主机接入独立 Sidecar 进程（仅 ZhuYe-Desktop 使用）"
 summary_en = "Remote connect extension: standalone Sidecar for Tailscale P2P workspace sharing & SSH remote hosts (ZhuYe-Desktop only)"
 
+[[plugins]]
+dir = "desktop-themes"
+kind = "desktop-tier0"
+hosts = ["desktop"]
+release_tag = "desktop-themes-v0.1.0"
+standalone_tag_prefix = "desktop-themes-v"
+build_script = "scripts/build_desktop_themes_plugin.sh"
+e2e_script = "tests/e2e/plugins/desktop-themes.py"
+e2e_tier = "desktop-static"
+targets = ["any"]
+has_zip = true
+requires_model = false
+short_zh = "仅 Desktop（Tier 0）：6 套亮暗精选主题色板包（热重载、零代码执行）"
+short_en = "Desktop-only (Tier 0): 6 curated dark/light theme palettes (zero code, hot-reloadable)"
+summary_zh = "纯声明主题色板包：Nord Dark、Catppuccin Mocha、Tokyo Night、Gruvbox Dark、Solarized Light 与 Paper Ink（宣纸墨韵），仅申请 `theme_apply`，卸载自动回退 Warm Graphite"
+summary_en = "Declarative theme palette pack (Nord Dark, Catppuccin Mocha, Tokyo Night, Gruvbox Dark, Solarized Light, Paper Ink); `theme_apply` only, rolls back cleanly to Warm Graphite"
+
+[[plugins]]
+dir = "desktop-locales"
+kind = "desktop-tier0"
+hosts = ["desktop"]
+release_tag = "desktop-locales-v0.1.0"
+standalone_tag_prefix = "desktop-locales-v"
+build_script = "scripts/build_desktop_locales_plugin.sh"
+e2e_script = "tests/e2e/plugins/desktop-locales.py"
+e2e_tier = "desktop-static"
+targets = ["any"]
+has_zip = true
+requires_model = false
+short_zh = "仅 Desktop（Tier 0）：繁體中文 / 日本語 / 한국어 运行时社区语言包"
+short_en = "Desktop-only (Tier 0): Traditional Chinese, Japanese & Korean runtime locale packs"
+summary_zh = "纯声明社区语言包（`zh-TW` / `ja` / `ko`），覆盖 ZhuYe-Desktop 高频导航/通用/侧栏/Dock/命令面板真实界面键，零代码热加载"
+summary_en = "Declarative runtime locale packs (`zh-TW` / `ja` / `ko`) covering real high-frequency ZhuYe-Desktop UI keys with zero code execution"
+
+[[plugins]]
+dir = "prompt-snippets"
+kind = "desktop-wasm"
+hosts = ["desktop"]
+source_crate = "plugins/prompt-snippets/wasm"
+release_tag = "prompt-snippets-v0.1.0"
+standalone_tag_prefix = "prompt-snippets-v"
+build_script = "scripts/build_prompt_snippets_plugin.sh"
+e2e_script = "tests/e2e/plugins/prompt-snippets.py"
+e2e_tier = "wasm"
+targets = ["any"]
+has_zip = true
+requires_model = false
+short_zh = "仅 Desktop（Tier 1 WASM）：Prompt 模板库、分类检索与一键预填 Composer"
+short_en = "Desktop-only (Tier 1 WASM): Prompt snippet library, filtering & composer prefill"
+summary_zh = "基于 `zhuye:desktop@0.1.0` WIT 的原生 SDUI 模板库：内置 6 条工程提示词模板并支持 `custom_snippets` JSON 配置扩展、分类筛选、一键预填 Composer 与状态栏使用计数"
+summary_en = "Native SDUI prompt library built on `zhuye:desktop@0.1.0`: 6 curated engineering templates plus `custom_snippets` JSON config extension, filtering, one-click composer prefill & status-bar counter"
+
+[[plugins]]
+dir = "focus-companion"
+kind = "desktop-wasm"
+hosts = ["desktop"]
+source_crate = "plugins/focus-companion/wasm"
+release_tag = "focus-companion-v0.1.0"
+standalone_tag_prefix = "focus-companion-v"
+build_script = "scripts/build_focus_companion_plugin.sh"
+e2e_script = "tests/e2e/plugins/focus-companion.py"
+e2e_tier = "wasm"
+targets = ["any"]
+has_zip = true
+requires_model = false
+short_zh = "仅 Desktop（Tier 1 WASM）：番茄钟/深度专注计时器、状态栏芯片与统计图表"
+short_en = "Desktop-only (Tier 1 WASM): Pomodoro focus timer, status-bar chip & stats chart"
+summary_zh = "基于 `zhuye:desktop@0.1.0` WIT 的原生专注计时器：25m/50m/5m/15m 预设、`TimerTick` 推进倒计时、低风险本地提醒、状态栏芯片与原生柱状分布图（仅申请低风险权限）"
+summary_en = "Native focus timer on `zhuye:desktop@0.1.0`: 25m/50m/5m/15m presets, `TimerTick` progression, local notifications, status-bar countdown chip & native stats chart (low-risk permissions only)"
+
 # ── 3. 全能力示例插件（跨平台 WASM + Python MCP） ──────────────────────────────
 
 [[plugins]]

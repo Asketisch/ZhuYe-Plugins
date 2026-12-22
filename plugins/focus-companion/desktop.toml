@@ -1,0 +1,100 @@
+api_version = 1
+id = "focus-companion"
+
+[trust]
+publisher = "ZhuYe"
+repository = "https://github.com/Asketisch/ZhuYe-Plugins"
+license = "Apache-2.0"
+
+[[permissions]]
+kind = "ui_contribute"
+
+[[permissions]]
+kind = "storage_kv"
+
+[[permissions]]
+kind = "notifications"
+
+[[activation_events]]
+on = "view"
+id = "focus-dock"
+
+[[activation_events]]
+on = "view"
+id = "focus-sidebar"
+
+[[activation_events]]
+on = "command"
+id = "open-focus"
+
+[[activation_events]]
+on = "command"
+id = "start-focus-25"
+
+[[activation_events]]
+on = "command"
+id = "start-break-5"
+
+[[activation_events]]
+on = "command"
+id = "complete-session"
+
+[[activation_events]]
+on = "command"
+id = "reset-timer"
+
+[wasm]
+entry = "./plugin.wasm"
+world = "desktop-plugin"
+memory_limit_mb = 32
+call_timeout_ms = 2000
+idle_hibernate_secs = 300
+
+[[contributes.views]]
+id = "focus-dock"
+title = "Focus Timer"
+icon = "clock"
+slot = "dock"
+description = "Pomodoro & deep-work countdown timer with status bar chip and local notifications"
+
+[[contributes.views]]
+id = "focus-sidebar"
+title = "Focus Timer"
+icon = "clock"
+slot = "sidebar"
+description = "Quick access to focus sessions and daily streak"
+
+[[contributes.commands]]
+id = "open-focus"
+title = "Focus: Open Timer"
+category = "Focus"
+keywords = ["focus", "timer", "pomodoro"]
+icon = "clock"
+
+[[contributes.commands]]
+id = "start-focus-25"
+title = "Focus: Start 25m Session"
+category = "Focus"
+keywords = ["focus", "start", "25", "pomodoro"]
+icon = "clock"
+
+[[contributes.commands]]
+id = "start-break-5"
+title = "Focus: Start 5m Break"
+category = "Focus"
+keywords = ["break", "rest", "5"]
+icon = "clock"
+
+[[contributes.commands]]
+id = "complete-session"
+title = "Focus: Complete Active Session"
+category = "Focus"
+keywords = ["done", "finish", "complete"]
+icon = "check"
+
+[[contributes.commands]]
+id = "reset-timer"
+title = "Focus: Reset Timer"
+category = "Focus"
+keywords = ["reset", "stop", "clear"]
+icon = "clock"

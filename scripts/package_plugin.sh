@@ -139,12 +139,12 @@ stage_common_plugin_files() {
   local src_dir="$1" stage_pkg_dir="$2"
   mkdir -p "$stage_pkg_dir"
   cp "$src_dir/plugin.toml" "$stage_pkg_dir/"
-  for optional_file in .mcp.json README.md README.en.md LICENSE; do
+  for optional_file in .mcp.json README.md README.en.md LICENSE desktop.toml plugin.wasm plugin.wasm.sig.json; do
     if [[ -f "$src_dir/$optional_file" ]]; then
       cp "$src_dir/$optional_file" "$stage_pkg_dir/"
     fi
   done
-  for optional_dir in commands skills agents hooks servers assets; do
+  for optional_dir in commands skills agents hooks servers assets themes locales; do
     if [[ -d "$src_dir/$optional_dir" ]]; then
       cp -R "$src_dir/$optional_dir" "$stage_pkg_dir/"
     fi

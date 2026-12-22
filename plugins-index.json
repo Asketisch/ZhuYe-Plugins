@@ -1569,6 +1569,110 @@
       ]
     },
     {
+      "dir": "desktop-themes",
+      "name": "desktop-themes",
+      "version": "0.1.0",
+      "kind": "desktop-tier0",
+      "hosts": [
+        "desktop"
+      ],
+      "short_zh": "仅 Desktop（Tier 0）：6 套亮暗精选主题色板包（热重载、零代码执行）",
+      "short_en": "Desktop-only (Tier 0): 6 curated dark/light theme palettes (zero code, hot-reloadable)",
+      "summary_zh": "纯声明主题色板包：Nord Dark、Catppuccin Mocha、Tokyo Night、Gruvbox Dark、Solarized Light 与 Paper Ink（宣纸墨韵），仅申请 `theme_apply`，卸载自动回退 Warm Graphite",
+      "summary_en": "Declarative theme palette pack (Nord Dark, Catppuccin Mocha, Tokyo Night, Gruvbox Dark, Solarized Light, Paper Ink); `theme_apply` only, rolls back cleanly to Warm Graphite",
+      "has_desktop_manifest": true,
+      "desktop_tier": "tier0",
+      "release_tag": "desktop-themes-v0.1.0",
+      "targets": [
+        "any"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [],
+      "assets": [
+        "zhuye-plugin-desktop-themes-0.1.0-any.tar.gz",
+        "zhuye-plugin-desktop-themes-0.1.0-any.zip"
+      ]
+    },
+    {
+      "dir": "desktop-locales",
+      "name": "desktop-locales",
+      "version": "0.1.0",
+      "kind": "desktop-tier0",
+      "hosts": [
+        "desktop"
+      ],
+      "short_zh": "仅 Desktop（Tier 0）：繁體中文 / 日本語 / 한국어 运行时社区语言包",
+      "short_en": "Desktop-only (Tier 0): Traditional Chinese, Japanese & Korean runtime locale packs",
+      "summary_zh": "纯声明社区语言包（`zh-TW` / `ja` / `ko`），覆盖 ZhuYe-Desktop 高频导航/通用/侧栏/Dock/命令面板真实界面键，零代码热加载",
+      "summary_en": "Declarative runtime locale packs (`zh-TW` / `ja` / `ko`) covering real high-frequency ZhuYe-Desktop UI keys with zero code execution",
+      "has_desktop_manifest": true,
+      "desktop_tier": "tier0",
+      "release_tag": "desktop-locales-v0.1.0",
+      "targets": [
+        "any"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [],
+      "assets": [
+        "zhuye-plugin-desktop-locales-0.1.0-any.tar.gz",
+        "zhuye-plugin-desktop-locales-0.1.0-any.zip"
+      ]
+    },
+    {
+      "dir": "prompt-snippets",
+      "name": "prompt-snippets",
+      "version": "0.1.0",
+      "kind": "desktop-wasm",
+      "hosts": [
+        "desktop"
+      ],
+      "short_zh": "仅 Desktop（Tier 1 WASM）：Prompt 模板库、分类检索与一键预填 Composer",
+      "short_en": "Desktop-only (Tier 1 WASM): Prompt snippet library, filtering & composer prefill",
+      "summary_zh": "基于 `zhuye:desktop@0.1.0` WIT 的原生 SDUI 模板库：内置 6 条工程提示词模板并支持 `custom_snippets` JSON 配置扩展、分类筛选、一键预填 Composer 与状态栏使用计数",
+      "summary_en": "Native SDUI prompt library built on `zhuye:desktop@0.1.0`: 6 curated engineering templates plus `custom_snippets` JSON config extension, filtering, one-click composer prefill & status-bar counter",
+      "has_desktop_manifest": true,
+      "desktop_tier": "tier1",
+      "release_tag": "prompt-snippets-v0.1.0",
+      "targets": [
+        "any"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [],
+      "assets": [
+        "zhuye-plugin-prompt-snippets-0.1.0-any.tar.gz",
+        "zhuye-plugin-prompt-snippets-0.1.0-any.zip"
+      ]
+    },
+    {
+      "dir": "focus-companion",
+      "name": "focus-companion",
+      "version": "0.1.0",
+      "kind": "desktop-wasm",
+      "hosts": [
+        "desktop"
+      ],
+      "short_zh": "仅 Desktop（Tier 1 WASM）：番茄钟/深度专注计时器、状态栏芯片与统计图表",
+      "short_en": "Desktop-only (Tier 1 WASM): Pomodoro focus timer, status-bar chip & stats chart",
+      "summary_zh": "基于 `zhuye:desktop@0.1.0` WIT 的原生专注计时器：25m/50m/5m/15m 预设、`TimerTick` 推进倒计时、低风险本地提醒、状态栏芯片与原生柱状分布图（仅申请低风险权限）",
+      "summary_en": "Native focus timer on `zhuye:desktop@0.1.0`: 25m/50m/5m/15m presets, `TimerTick` progression, local notifications, status-bar countdown chip & native stats chart (low-risk permissions only)",
+      "has_desktop_manifest": true,
+      "desktop_tier": "tier1",
+      "release_tag": "focus-companion-v0.1.0",
+      "targets": [
+        "any"
+      ],
+      "has_zip": true,
+      "requires_model": false,
+      "binaries": [],
+      "assets": [
+        "zhuye-plugin-focus-companion-0.1.0-any.tar.gz",
+        "zhuye-plugin-focus-companion-0.1.0-any.zip"
+      ]
+    },
+    {
       "dir": "plugin-demo",
       "name": "demo",
       "version": "0.1.0",

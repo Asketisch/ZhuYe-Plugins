@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import check_coverage  # noqa: E402
 from harness import configure_stdio_utf8, host_target_triple  # noqa: E402
 
-RELEASABLE_KINDS = {"binary-release", "example"}
+RELEASABLE_KINDS = {"binary-release", "example", "desktop-tier0", "desktop-wasm"}
 
 
 def _git_output(*args: str, cwd: Path = ROOT) -> str:
@@ -68,6 +68,10 @@ def detect_changed_e2e_plugins(base_ref: str = "origin/main", root_dir: Path = R
             return all_dirs
         if p.startswith("crates/remote-ipc/"):
             changed.add("remote-connect")
+        elif p.startswith("wit/desktop/"):
+            for e in entries:
+                if e.get("kind") == "desktop-wasm":
+                    changed.add(e["dir"])
         elif p.startswith("wit/"):
             changed.add("plugin-demo")
         elif p.startswith("tests/e2e/plugins/") and p.endswith(".py"):

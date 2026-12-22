@@ -1,0 +1,46 @@
+api_version = 1
+id = "desktop-themes"
+
+[trust]
+publisher = "ZhuYe"
+repository = "https://github.com/Asketisch/ZhuYe-Plugins"
+license = "Apache-2.0"
+
+[[permissions]]
+kind = "theme_apply"
+
+[[contributes.themes]]
+id = "nord-dark"
+label = "Nord Dark"
+appearance = "dark"
+path = "./themes/nord-dark.toml"
+
+[[contributes.themes]]
+id = "catppuccin-mocha"
+label = "Catppuccin Mocha"
+appearance = "dark"
+path = "./themes/catppuccin-mocha.toml"
+
+[[contributes.themes]]
+id = "tokyo-night"
+label = "Tokyo Night"
+appearance = "dark"
+path = "./themes/tokyo-night.toml"
+
+[[contributes.themes]]
+id = "gruvbox-dark"
+label = "Gruvbox Dark"
+appearance = "dark"
+path = "./themes/gruvbox-dark.toml"
+
+[[contributes.themes]]
+id = "solarized-light"
+label = "Solarized Light"
+appearance = "light"
+path = "./themes/solarized-light.toml"
+
+[[contributes.themes]]
+id = "paper-ink-light"
+label = "Paper Ink (宣纸墨韵)"
+appearance = "light"
+path = "./themes/paper-ink-light.toml"

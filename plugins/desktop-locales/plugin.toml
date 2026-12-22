@@ -1,0 +1,8 @@
+name = "desktop-locales"
+version = "0.1.0"
+description = "ZhuYe-Desktop 社区语言包（繁體中文 zh-TW / 日本語 ja / 한국어 ko，Tier 0 运行时叠加零代码）"
+license = "Apache-2.0"
+keywords = ["desktop", "locale", "i18n", "zh-tw", "ja", "ko", "tier0"]
+
+[author]
+name = "ZhuYe"

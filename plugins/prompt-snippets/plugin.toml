@@ -1,0 +1,14 @@
+name = "prompt-snippets"
+version = "0.1.0"
+description = "ZhuYe-Desktop Prompt 模板库（Tier 1 WASM：侧栏/Dock/⌘K 分类检索与一键预填 Composer）"
+license = "Apache-2.0"
+keywords = ["desktop", "wasm", "prompt", "snippets", "templates", "tier1"]
+
+[author]
+name = "ZhuYe"
+
+[user_config.custom_snippets]
+type = "string"
+title = "自定义模板 JSON（可选）"
+description = "JSON 数组：[{\"id\",\"title\",\"category\",\"body\"}]，用于在 UiNode 输入框开放前追加个人模板"
+default = "[]"

@@ -18,7 +18,7 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASABLE_KINDS = {"binary-release", "example"}
+RELEASABLE_KINDS = {"binary-release", "example", "desktop-tier0", "desktop-wasm"}
 
 
 def build_path_owner_map(catalog_path: Path | None = None) -> list[tuple[str, str]]:
@@ -27,7 +27,8 @@ def build_path_owner_map(catalog_path: Path | None = None) -> list[tuple[str, st
     catalog = tomllib.loads(cpath.read_text(encoding="utf-8"))
     rules: list[tuple[str, str]] = []
     for entry in catalog.get("plugins", []):
-        if entry.get("kind") not in RELEASABLE_KINDS:
+        kind = entry.get("kind")
+        if kind not in RELEASABLE_KINDS:
             continue
         pdir = entry["dir"]
         rules.append((f"plugins/{pdir}/", pdir))
@@ -40,7 +41,10 @@ def build_path_owner_map(catalog_path: Path | None = None) -> list[tuple[str, st
         if pdir == "remote-connect":
             rules.append(("crates/remote-ipc/", pdir))
         if pdir == "plugin-demo":
-            rules.append(("wit/", pdir))
+            rules.append(("wit/plugin.wit", pdir))
+            rules.append(("wit/v0.", pdir))
+        if kind == "desktop-wasm":
+            rules.append(("wit/desktop/", pdir))
     return rules
 
 

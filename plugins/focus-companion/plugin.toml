@@ -1,0 +1,8 @@
+name = "focus-companion"
+version = "0.1.0"
+description = "ZhuYe-Desktop 专注计时伴侣（Tier 1 WASM：番茄钟/深度编码倒计时、状态栏芯片、本地提醒与完成统计）"
+license = "Apache-2.0"
+keywords = ["desktop", "wasm", "focus", "pomodoro", "timer", "productivity", "tier1"]
+
+[author]
+name = "ZhuYe"

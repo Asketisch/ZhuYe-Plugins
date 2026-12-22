@@ -31,6 +31,10 @@ class ChangedPluginsAndMatrixTest(unittest.TestCase):
             ["plugin-demo"],
         )
         self.assertEqual(
+            detect_changed_plugins.detect_changed_plugins(["wit/desktop/desktop.wit"]),
+            ["focus-companion", "prompt-snippets"],
+        )
+        self.assertEqual(
             detect_changed_plugins.detect_changed_plugins(["plugins/kms/README.md"]),
             [],
         )

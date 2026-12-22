@@ -16,13 +16,20 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-VALID_KINDS = {"binary-release", "example", "builtin-metadata"}
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+
+from desktop_manifest import validate_desktop_manifest  # noqa: E402
+
+RELEASABLE_KINDS = {"binary-release", "example", "desktop-tier0", "desktop-wasm"}
+VALID_KINDS = RELEASABLE_KINDS | {"builtin-metadata"}
 VALID_HOSTS = {"cli", "desktop"}
 VALID_E2E_TIERS = {
     "offline",
     "loopback",
     "degraded-shim",
     "wasm",
+    "desktop-static",
     "optional-model",
     "optional-gui",
     "optional-net",
@@ -67,7 +74,8 @@ def load_validated_catalog(root_dir: Path) -> tuple[dict, list[dict]]:
         if not hosts or not set(hosts).issubset(VALID_HOSTS):
             raise RuntimeError(f"plugin {pdir} has invalid hosts: {hosts!r}")
 
-        manifest_path = root_dir / "plugins" / pdir / "plugin.toml"
+        plugin_path = root_dir / "plugins" / pdir
+        manifest_path = plugin_path / "plugin.toml"
         if not manifest_path.is_file():
             raise RuntimeError(f"missing plugin.toml for catalog entry {pdir}: {manifest_path}")
         manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
@@ -77,7 +85,7 @@ def load_validated_catalog(root_dir: Path) -> tuple[dict, list[dict]]:
             raise RuntimeError(f"duplicate manifest name {mname!r} at {pdir}")
         seen_names.add(mname)
 
-        if kind in ("binary-release", "example"):
+        if kind in RELEASABLE_KINDS:
             if not mver:
                 raise RuntimeError(f"releasable plugin {pdir} must declare version in plugin.toml")
             expected_tag = f"{pdir}-v{mver}"
@@ -116,11 +124,36 @@ def load_validated_catalog(root_dir: Path) -> tuple[dict, list[dict]]:
             if not entry.get("binaries"):
                 raise RuntimeError(f"binary-release plugin {pdir} must declare binaries")
 
+        if kind in ("desktop-tier0", "desktop-wasm"):
+            if "desktop" not in hosts:
+                raise RuntimeError(f"{kind} plugin {pdir} must include 'desktop' in hosts")
+            if entry.get("targets") != ["any"]:
+                raise RuntimeError(f"{kind} plugin {pdir} must declare targets = ['any']")
+            try:
+                validate_desktop_manifest(
+                    plugin_path,
+                    require_wasm=(kind == "desktop-wasm"),
+                    forbid_wasm=(kind == "desktop-tier0"),
+                    check_wasm_file=(kind == "desktop-wasm"),
+                )
+            except ValueError as exc:
+                raise RuntimeError(f"plugin {pdir} invalid desktop manifest: {exc}") from exc
+        elif (plugin_path / "desktop.toml").is_file():
+            try:
+                validate_desktop_manifest(plugin_path, require_wasm=False, check_wasm_file=True)
+            except ValueError as exc:
+                raise RuntimeError(f"plugin {pdir} invalid desktop manifest: {exc}") from exc
+
         item = dict(entry)
         item["manifest_name"] = mname
         item["version"] = mver
         item["description"] = manifest.get("description", "")
         item["keywords"] = list(manifest.get("keywords", []))
+        item["has_desktop_manifest"] = (plugin_path / "desktop.toml").is_file()
+        if kind == "desktop-tier0":
+            item["desktop_tier"] = "tier0"
+        elif kind == "desktop-wasm":
+            item["desktop_tier"] = "tier1"
         merged.append(item)
 
     missing = sorted(disk_dirs - seen_dirs)
@@ -148,7 +181,7 @@ def load_validated_catalog(root_dir: Path) -> tuple[dict, list[dict]]:
 
 
 def expected_archives(entry: dict) -> list[str]:
-    if entry["kind"] not in ("binary-release", "example"):
+    if entry["kind"] not in RELEASABLE_KINDS:
         return []
     name = entry["manifest_name"]
     ver = entry["version"]
@@ -176,7 +209,11 @@ def build_plugins_index(repo_cfg: dict, entries: list[dict]) -> dict:
             "summary_zh": e.get("summary_zh", ""),
             "summary_en": e.get("summary_en", ""),
         }
-        if e["kind"] in ("binary-release", "example"):
+        if e.get("has_desktop_manifest"):
+            item["has_desktop_manifest"] = True
+        if e.get("desktop_tier"):
+            item["desktop_tier"] = e["desktop_tier"]
+        if e["kind"] in RELEASABLE_KINDS:
             item.update(
                 {
                     "release_tag": e["release_tag"],
@@ -216,6 +253,16 @@ def format_download_cells(repo: str, e: dict, lang: str) -> str:
     ver = e["version"]
     targets = set(e.get("targets", []))
     has_zip = bool(e.get("has_zip", False))
+    if targets == {"any"}:
+        url_tgz = dl_url(repo, tag, name, ver, "any")
+        links = [f"[tar.gz]({url_tgz})"]
+        if has_zip:
+            links.append(f"[zip]({dl_url(repo, tag, name, ver, 'any', 'zip')})")
+        if e["kind"] == "desktop-tier0":
+            label = "跨平台 / Tier 0" if lang == "zh" else "cross-platform / Tier 0"
+        else:
+            label = "跨平台 / WASM" if lang == "zh" else "cross-platform / WASM"
+        return " · ".join(links) + (f"（{label}）" if lang == "zh" else f" ({label})")
     parts = []
     mac = []
     if "aarch64-apple-darwin" in targets:
@@ -246,7 +293,7 @@ def format_download_cells(repo: str, e: dict, lang: str) -> str:
 
 
 def render_shared_table(repo: str, entries: list[dict], lang: str) -> str:
-    shared = [e for e in entries if e["kind"] in ("binary-release", "example") and set(e["hosts"]) == {"cli", "desktop"}]
+    shared = [e for e in entries if e["kind"] in RELEASABLE_KINDS and set(e["hosts"]) == {"cli", "desktop"}]
     if lang == "zh":
         rows = [
             "| 插件（清单 id） | 版本 | 源码 | 独立 Tag | 分发下载 / 获取 | 定位 |",
@@ -263,17 +310,8 @@ def render_shared_table(repo: str, entries: list[dict], lang: str) -> str:
         ver = e["version"]
         tag = e["release_tag"]
         readme = "README.md" if lang == "zh" else "README.en.md"
-        src = e["source_crate"]
-        if e["kind"] == "example":
-            url_tgz = dl_url(repo, tag, name, ver, "any")
-            url_zip = dl_url(repo, tag, name, ver, "any", "zip")
-            dl = (
-                f"[tar.gz]({url_tgz}) · [zip]({url_zip})（跨平台 / WASM）"
-                if lang == "zh"
-                else f"[tar.gz]({url_tgz}) · [zip]({url_zip}) (cross-platform / WASM)"
-            )
-        else:
-            dl = format_download_cells(repo, e, lang)
+        src = e.get("source_crate") or f"plugins/{pdir}"
+        dl = format_download_cells(repo, e, lang)
         summary = e["summary_zh"] if lang == "zh" else e["summary_en"]
         rows.append(
             f"| [**{pdir}**](plugins/{pdir}/{readme}) (`{name}@inline`) | `{ver}` | [`{src}`]({src}) | "
@@ -283,7 +321,7 @@ def render_shared_table(repo: str, entries: list[dict], lang: str) -> str:
 
 
 def render_host_specific_table(repo: str, entries: list[dict], lang: str) -> str:
-    specific = [e for e in entries if e["kind"] == "binary-release" and set(e["hosts"]) != {"cli", "desktop"}]
+    specific = [e for e in entries if e["kind"] in RELEASABLE_KINDS and set(e["hosts"]) != {"cli", "desktop"}]
     if lang == "zh":
         rows = [
             "| 插件（清单 id） | 适用端 | 版本 | 源码 | 独立 Tag | 分发下载 | 定位与分端说明 |",
@@ -300,7 +338,7 @@ def render_host_specific_table(repo: str, entries: list[dict], lang: str) -> str
         ver = e["version"]
         tag = e["release_tag"]
         readme = "README.md" if lang == "zh" else "README.en.md"
-        src = e["source_crate"]
+        src = e.get("source_crate") or f"plugins/{pdir}"
         if e["hosts"] == ["cli"]:
             host_label = "仅 **CLI**" if lang == "zh" else "**CLI only**"
         else:

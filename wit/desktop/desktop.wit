@@ -1,0 +1,121 @@
+package zhuye:desktop@0.1.0;
+
+/// 宿主基础上下文、配置、持久化有界 KV 与受控密钥读取。
+interface host-context {
+    /// 获取合并默认值与 `[plugins.config.<id>]` 后的 JSON 字符串（敏感字段默认脱敏）。
+    get-config: func() -> string;
+    /// 获取宿主元信息 JSON（`plugin_id`, `locale`, `theme_mode`, `platform`, `desktop_version`）。
+    get-host-info: func() -> string;
+    /// 读取本插件隔离的持久化 KV 值。
+    kv-get: func(key: string) -> option<string>;
+    /// 写入本插件隔离的持久化 KV 值（受配额上限约束）。
+    kv-set: func(key: string, value: string) -> result<_, string>;
+    /// 删除指定 KV 键，若原本存在则返回 true。
+    kv-delete: func(key: string) -> bool;
+    /// 返回全部 KV 键名 JSON 数组。
+    kv-list: func() -> string;
+    /// 向宿主 DevTools 插件日志缓冲写入一条日志（level: debug|info|warn|error）。
+    log: func(level: string, message: string);
+    /// 读取加密密钥库中本插件命名空间下的密钥（需 `secrets_vault` 权限）。
+    secret-get: func(key: string) -> result<option<string>, string>;
+    /// 写入加密密钥库中本插件命名空间下的密钥（需 `secrets_vault` 权限）。
+    secret-set: func(key: string, value: string) -> result<_, string>;
+}
+
+/// 宿主原生 SDUI 视图操控接口。
+interface host-ui {
+    /// 推送完整 `UiNode` JSON 树到指定自有视图。
+    set-view: func(view-id: string, tree-json: string) -> result<_, string>;
+    /// 推送增量 `UiPatch` JSON 数组到指定自有视图。
+    patch-view: func(view-id: string, patches-json: string) -> result<_, string>;
+    /// 更新本插件声明的状态栏芯片（`StatusItemState` JSON）。
+    set-status-item: func(item-id: string, payload-json: string) -> result<_, string>;
+    /// 请求打开本插件自有视图。
+    open-view: func(view-id: string) -> result<_, string>;
+    /// 请求弹出 Toast 提示（level: default|accent|success|warning|danger）。
+    show-toast: func(level: string, message: string) -> result<_, string>;
+    /// 更新本插件贡献的应用角标计数。
+    set-badge: func(count: option<u32>) -> result<_, string>;
+}
+
+/// 受 `PermissionGate` 逐次鉴权的外部能力桥。
+interface host-capabilities {
+    /// 受控 HTTP 出站请求（`{"method","url","headers","body"}` → 响应 JSON，默认 DenyAll）。
+    http-request: func(request-json: string) -> result<string, string>;
+    /// 读取系统剪贴板文本（需 `clipboard_read`）。
+    clipboard-read: func() -> result<option<string>, string>;
+    /// 写入系统剪贴板文本（需 `clipboard_write`）。
+    clipboard-write: func(text: string) -> result<_, string>;
+    /// 发送系统通知（`{"id","title","body"}`；需 `notifications`）。
+    notify: func(notification-json: string) -> result<_, string>;
+    /// 打开受校验的 `http`/`https` 外链（需 `open_external_url`）。
+    open-external-url: func(url: string) -> result<_, string>;
+    /// 读取当前工作区摘要（需 `workspace_read`）。
+    workspace-info: func() -> result<string, string>;
+    /// 读取当前工作区内相对路径文本文件（需 `workspace_read`）。
+    workspace-read-file: func(rel-path: string) -> result<string, string>;
+    /// 写入当前工作区内相对路径文本文件（需 `workspace_write`）。
+    workspace-write-file: func(rel-path: string, content: string) -> result<_, string>;
+    /// 列出工作区内相对目录条目 JSON（需 `workspace_read`）。
+    workspace-list: func(rel-dir: string) -> result<string, string>;
+    /// 读取当前 Agent 会话摘要 JSON（需 `agent_read_state`）。
+    agent-context: func() -> result<string, string>;
+    /// 预填对话输入框（需 `agent_submit`）。
+    agent-prefill-composer: func(text: string) -> result<_, string>;
+    /// 代用户提交 Agent 回合（需 `agent_submit`）。
+    agent-submit-turn: func(prompt: string) -> result<_, string>;
+    /// 调用已声明白名单的其它插件命令（需 `plugin_rpc`）。
+    plugin-call: func(target-plugin: string, method: string, params-json: string) -> result<string, string>;
+}
+
+/// 生命周期与桌面事件回调。
+interface lifecycle {
+    on-activate: func(reason-json: string) -> result<_, string>;
+    on-event: func(event-json: string) -> result<_, string>;
+    on-deactivate: func() -> result<_, string>;
+}
+
+/// 原生视图渲染与交互响应回调。
+interface views {
+    render-view: func(view-id: string, ctx-json: string) -> result<string, string>;
+    on-action: func(view-id: string, action-id: string, payload-json: string) -> result<string, string>;
+}
+
+/// 命令面板 / 菜单 / 斜杠 / 快捷键 / Deep Link 统一调用入口。
+interface commands {
+    invoke: func(command-id: string, args-json: string) -> result<string, string>;
+}
+
+/// `@` 提及、Markdown 围栏、工具卡片与 `custom:<kind>` 卡片扩展回调。
+interface providers {
+    mention: func(prefix: string, query-json: string) -> result<string, string>;
+    render-fence: func(lang: string, content: string, meta-json: string) -> result<string, string>;
+    render-tool-card: func(tool-name: string, payload-json: string) -> result<string, string>;
+    render-custom-card: func(kind: string, payload-json: string) -> result<string, string>;
+}
+
+/// 全能力桌面插件 World。
+world desktop-plugin {
+    import host-context;
+    import host-ui;
+    import host-capabilities;
+
+    export lifecycle;
+    export views;
+    export commands;
+    export providers;
+}
+
+/// 轻量命令型插件 World（最小导入集）。
+world desktop-mini {
+    import host-context;
+
+    export commands;
+}
+
+/// 纯渲染器/提及源插件 World。
+world desktop-renderer {
+    import host-context;
+
+    export providers;
+}

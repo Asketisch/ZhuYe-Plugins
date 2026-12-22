@@ -1,0 +1,28 @@
+api_version = 1
+id = "desktop-locales"
+
+[trust]
+publisher = "ZhuYe"
+repository = "https://github.com/Asketisch/ZhuYe-Plugins"
+license = "Apache-2.0"
+
+[[permissions]]
+kind = "locale_overlay"
+
+[[contributes.locales]]
+code = "zh-TW"
+label = "繁體中文"
+path = "./locales/zh-TW.json"
+is_overlay = false
+
+[[contributes.locales]]
+code = "ja"
+label = "日本語"
+path = "./locales/ja.json"
+is_overlay = false
+
+[[contributes.locales]]
+code = "ko"
+label = "한국어"
+path = "./locales/ko.json"
+is_overlay = false

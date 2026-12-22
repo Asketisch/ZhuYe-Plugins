@@ -11,7 +11,7 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASABLE_KINDS = {"binary-release", "example"}
+RELEASABLE_KINDS = {"binary-release", "example", "desktop-tier0", "desktop-wasm"}
 
 TARGET_RUNNER_MAP = {
     "aarch64-apple-darwin": {

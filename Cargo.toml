@@ -1,10 +1,12 @@
 [workspace]
 resolver = "2"
-# plugin-demo WASM crates are independent wasm32-wasip2 builds excluded from native workspace.
+# Standalone wasm32-wasip2 crates excluded from native workspace.
 exclude = [
     "plugins/plugin-demo/wasm",
     "plugins/plugin-demo/wasm/rust/zhuye-demo-hook",
     "plugins/plugin-demo/wasm/rust/zhuye-demo-tool",
+    "plugins/prompt-snippets/wasm",
+    "plugins/focus-companion/wasm",
 ]
 members = [
     "crates/kms",

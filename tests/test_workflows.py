@@ -98,7 +98,7 @@ class WorkflowsTest(unittest.TestCase):
     def test_dry_run_packager_all_releasable_plugins(self) -> None:
         catalog = tomllib.loads((ROOT / "plugins" / "catalog.toml").read_text(encoding="utf-8"))
         for entry in catalog["plugins"]:
-            if entry["kind"] not in ("binary-release", "example"):
+            if entry["kind"] not in ("binary-release", "example", "desktop-tier0", "desktop-wasm"):
                 continue
             p = entry["dir"]
             # release-plugin.yml 会对所有可发布腿(含 target=any 的 plugin-demo)

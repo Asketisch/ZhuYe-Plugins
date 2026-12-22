@@ -1,0 +1,8 @@
+name = "desktop-themes"
+version = "0.1.0"
+description = "ZhuYe-Desktop 精选主题色板包（Nord / Catppuccin Mocha / Tokyo Night / Gruvbox Dark / Solarized Light / 宣纸墨韵，Tier 0 零代码热重载）"
+license = "Apache-2.0"
+keywords = ["desktop", "theme", "palette", "dark", "light", "tier0"]
+
+[author]
+name = "ZhuYe"

@@ -15,10 +15,10 @@ import sync_catalog  # noqa: E402
 
 
 class CatalogSyncTest(unittest.TestCase):
-    def test_catalog_loads_all_50_plugins_with_explicit_hosts(self) -> None:
+    def test_catalog_loads_all_54_plugins_with_explicit_hosts(self) -> None:
         repo_cfg, entries = sync_catalog.load_validated_catalog(ROOT)
         self.assertEqual(repo_cfg.get("github"), "Asketisch/ZhuYe-Plugins")
-        self.assertEqual(len(entries), 50)
+        self.assertEqual(len(entries), 54)
 
         by_dir = {e["dir"]: e for e in entries}
         # Shared plugins
@@ -70,6 +70,14 @@ class CatalogSyncTest(unittest.TestCase):
         self.assertEqual(by_dir["browser"]["kind"], "binary-release")
         self.assertEqual(by_dir["remote-connect"]["hosts"], ["desktop"])
         self.assertEqual(by_dir["remote-connect"]["kind"], "binary-release")
+        for pdir in ("desktop-themes", "desktop-locales"):
+            self.assertEqual(by_dir[pdir]["hosts"], ["desktop"])
+            self.assertEqual(by_dir[pdir]["kind"], "desktop-tier0")
+            self.assertEqual(by_dir[pdir]["targets"], ["any"])
+        for pdir in ("prompt-snippets", "focus-companion"):
+            self.assertEqual(by_dir[pdir]["hosts"], ["desktop"])
+            self.assertEqual(by_dir[pdir]["kind"], "desktop-wasm")
+            self.assertEqual(by_dir[pdir]["targets"], ["any"])
 
     def test_sync_check_passes(self) -> None:
         res = subprocess.run(
@@ -170,6 +178,75 @@ class CatalogSyncTest(unittest.TestCase):
             text=True,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_desktop_manifest_rejects_invalid_fixtures(self) -> None:
+        import tempfile
+
+        from desktop_manifest import validate_desktop_manifest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            # 1. Unknown field must be rejected (deny_unknown_fields parity).
+            d1 = base / "unknown"
+            d1.mkdir()
+            (d1 / "desktop.toml").write_text('api_version = 1\nbogus = true\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unknown field"):
+                validate_desktop_manifest(d1)
+
+            # 2. Path traversal in theme asset must be rejected.
+            d2 = base / "traversal"
+            d2.mkdir()
+            (d2 / "desktop.toml").write_text(
+                'api_version = 1\n[[contributes.themes]]\nid = "x"\nlabel = "X"\nappearance = "dark"\npath = "../escape.toml"\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "unsafe"):
+                validate_desktop_manifest(d2)
+
+            # 3. Bare wildcard http_egress host must be rejected.
+            d3 = base / "wildcard"
+            d3.mkdir()
+            (d3 / "desktop.toml").write_text(
+                'api_version = 1\n[[permissions]]\nkind = "http_egress"\nhosts = ["*"]\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "wildcard"):
+                validate_desktop_manifest(d3)
+
+            # 4. Tier 0 forbids [wasm].
+            d4 = base / "tier0-wasm"
+            d4.mkdir()
+            (d4 / "desktop.toml").write_text(
+                'api_version = 1\n[wasm]\nentry = "./plugin.wasm"\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "must not declare"):
+                validate_desktop_manifest(d4, forbid_wasm=True)
+
+            # 5. Tier 1 rejects non-component WASM bytes.
+            d5 = base / "bad-wasm"
+            d5.mkdir()
+            (d5 / "desktop.toml").write_text(
+                'api_version = 1\n[wasm]\nentry = "./plugin.wasm"\n',
+                encoding="utf-8",
+            )
+            (d5 / "plugin.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
+            with self.assertRaisesRegex(ValueError, "not a valid WASM component"):
+                validate_desktop_manifest(d5, require_wasm=True, check_wasm_file=True)
+
+            # 6. Invalid hex color in theme file must be rejected.
+            d6 = base / "bad-color"
+            (d6 / "themes").mkdir(parents=True)
+            (d6 / "desktop.toml").write_text(
+                'api_version = 1\n[[contributes.themes]]\nid = "t"\nlabel = "T"\nappearance = "dark"\npath = "./themes/t.toml"\n',
+                encoding="utf-8",
+            )
+            (d6 / "themes" / "t.toml").write_text(
+                'name = "Bad"\nappearance = "dark"\n[colors]\nbg = "not-a-color"\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "invalid hex color"):
+                validate_desktop_manifest(d6)
 
 
 if __name__ == "__main__":

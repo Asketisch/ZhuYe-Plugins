@@ -18,7 +18,7 @@ class PlanBatchReleaseTest(unittest.TestCase):
     def test_full_plan_covers_every_plugin_target_exactly_once(self) -> None:
         plan = plan_batch_release.plan_batch_release(check_origin=False)
         dirs = [p["dir"] for p in plan["plugins"]]
-        self.assertEqual(len(dirs), 42)
+        self.assertEqual(len(dirs), 46)
         self.assertEqual(len(set(dirs)), len(dirs))
 
         expected: set[tuple[str, str]] = set()

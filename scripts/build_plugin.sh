@@ -35,7 +35,7 @@ catalog = tomllib.loads((root / "plugins" / "catalog.toml").read_text(encoding="
 for entry in catalog.get("plugins", []):
     if entry.get("dir") == wanted:
         kind = entry.get("kind")
-        if kind not in ("binary-release", "example"):
+        if kind not in ("binary-release", "example", "desktop-tier0", "desktop-wasm"):
             raise SystemExit(f"ERROR: plugin {wanted!r} has kind={kind!r} (builtin-metadata has no standalone build)")
         script = entry.get("build_script", "")
         if not script:

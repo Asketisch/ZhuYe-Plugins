@@ -1,0 +1,89 @@
+api_version = 1
+id = "prompt-snippets"
+
+[trust]
+publisher = "ZhuYe"
+repository = "https://github.com/Asketisch/ZhuYe-Plugins"
+license = "Apache-2.0"
+
+[[permissions]]
+kind = "ui_contribute"
+
+[[permissions]]
+kind = "storage_kv"
+
+[[permissions]]
+kind = "agent_submit"
+
+[[activation_events]]
+on = "view"
+id = "snippets-dock"
+
+[[activation_events]]
+on = "view"
+id = "snippets-sidebar"
+
+[[activation_events]]
+on = "command"
+id = "open-snippets"
+
+[[activation_events]]
+on = "command"
+id = "prefill-review"
+
+[[activation_events]]
+on = "command"
+id = "prefill-debug"
+
+[[activation_events]]
+on = "command"
+id = "prefill-tests"
+
+[wasm]
+entry = "./plugin.wasm"
+world = "desktop-plugin"
+memory_limit_mb = 32
+call_timeout_ms = 2000
+idle_hibernate_secs = 300
+
+[[contributes.views]]
+id = "snippets-dock"
+title = "Prompt Snippets"
+icon = "file"
+slot = "dock"
+description = "Curated engineering prompt templates with one-click composer prefill"
+
+[[contributes.views]]
+id = "snippets-sidebar"
+title = "Prompt Snippets"
+icon = "file"
+slot = "sidebar"
+description = "Quick access to saved prompt templates"
+
+[[contributes.commands]]
+id = "open-snippets"
+title = "Prompt Snippets: Open Library"
+category = "Prompt Snippets"
+keywords = ["prompt", "snippet", "template"]
+icon = "file"
+
+[[contributes.commands]]
+id = "prefill-review"
+title = "Prompt Snippets: Prefill Code Review"
+category = "Prompt Snippets"
+keywords = ["review", "diff", "prompt"]
+icon = "file"
+
+[[contributes.commands]]
+id = "prefill-debug"
+title = "Prompt Snippets: Prefill Root-Cause Debug"
+category = "Prompt Snippets"
+keywords = ["debug", "bug", "rca"]
+icon = "file"
+
+[[contributes.commands]]
+id = "prefill-tests"
+title = "Prompt Snippets: Prefill Mutation Test Check"
+category = "Prompt Snippets"
+keywords = ["test", "verify", "mutation"]
+icon = "file"

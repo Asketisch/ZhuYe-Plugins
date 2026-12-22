@@ -44,6 +44,7 @@ VALID_E2E_TIERS = {
     "loopback",
     "degraded-shim",
     "wasm",
+    "desktop-static",
     "optional-model",
     "optional-gui",
     "optional-net",

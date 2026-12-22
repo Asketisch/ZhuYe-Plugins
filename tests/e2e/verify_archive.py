@@ -207,6 +207,25 @@ def verify_archive(
                         checks.check(f"wasm_present:{wpath.name}", ok, str(wt["path"]))
                         if wpath.is_file():
                             bin_hashes[wpath.name] = sha256_file(wpath)
+                elif kind in ("desktop-tier0", "desktop-wasm"):
+                    if str(root_dir / "scripts") not in sys.path:
+                        sys.path.insert(0, str(root_dir / "scripts"))
+                    from desktop_manifest import validate_desktop_manifest  # noqa: E402
+
+                    def _check_desktop() -> str:
+                        parsed = validate_desktop_manifest(
+                            pkg_root,
+                            require_wasm=(kind == "desktop-wasm"),
+                            forbid_wasm=(kind == "desktop-tier0"),
+                            check_wasm_file=(kind == "desktop-wasm"),
+                        )
+                        if kind == "desktop-wasm":
+                            wrel = str(parsed["wasm"]["entry"])
+                            wpath = (pkg_root / wrel).resolve()
+                            bin_hashes[wpath.name] = sha256_file(wpath)
+                        return f"desktop.toml api_version={parsed['api_version']}"
+
+                    checks.run("desktop_manifest_contract", _check_desktop)
 
                 # Host-parity manifest & placeholder resolution check.
                 checks.run(

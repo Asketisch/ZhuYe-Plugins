@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / "tests" / "e2e"))
 
 from harness import VALID_E2E_TIERS, configure_stdio_utf8  # noqa: E402
 
-RELEASABLE_KINDS = {"binary-release", "example"}
+RELEASABLE_KINDS = {"binary-release", "example", "desktop-tier0", "desktop-wasm"}
 
 
 def _inspect_script(path: Path) -> list[str]:
