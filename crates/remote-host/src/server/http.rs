@@ -54,21 +54,25 @@ pub(super) fn parse_cookie_value(headers: &[(String, String)], name: &str) -> Op
     None
 }
 
-pub(super) fn parse_http_headers(raw: &[u8]) -> Option<ParsedHeader> {
-    let header_end = find_header_end(raw)?;
-    let head_str = std::str::from_utf8(&raw[..header_end]).ok()?;
+pub(super) fn parse_http_headers(raw: &[u8]) -> Result<ParsedHeader, (u16, &'static str)> {
+    let header_end = find_header_end(raw).ok_or((400, "incomplete http headers"))?;
+    let head_str =
+        std::str::from_utf8(&raw[..header_end]).map_err(|_| (400, "non-utf8 http headers"))?;
     let mut lines = head_str.split("\r\n");
-    let first = lines.next()?;
+    let first = lines.next().ok_or((400, "empty http request"))?;
     let mut parts = first.split_whitespace();
-    let method = parts.next()?.to_ascii_uppercase();
-    let target = parts.next()?;
+    let method = parts
+        .next()
+        .ok_or((400, "missing http method"))?
+        .to_ascii_uppercase();
+    let target = parts.next().ok_or((400, "missing http target"))?;
     let version = parts.next().unwrap_or("HTTP/1.1");
     let (path, query) = match target.split_once('?') {
         Some((p, q)) => (p.to_string(), Some(q.to_string())),
         None => (target.to_string(), None),
     };
     let mut headers = Vec::new();
-    let mut content_length = 0usize;
+    let mut content_length: Option<usize> = None;
     let mut is_chunked = false;
     let mut has_upgrade = false;
     let mut conn_close = false;
@@ -78,7 +82,18 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Option<ParsedHeader> {
             let key = k.trim().to_string();
             let val = v.trim().to_string();
             if key.eq_ignore_ascii_case("content-length") {
-                content_length = val.parse::<usize>().unwrap_or(0);
+                if val.is_empty() || !val.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err((400, "invalid Content-Length header"));
+                }
+                let parsed_len = val
+                    .parse::<usize>()
+                    .map_err(|_| (400, "invalid Content-Length header"))?;
+                if let Some(prev) = content_length
+                    && prev != parsed_len
+                {
+                    return Err((400, "conflicting Content-Length headers"));
+                }
+                content_length = Some(parsed_len);
             } else if key.eq_ignore_ascii_case("transfer-encoding")
                 && val.to_ascii_lowercase().contains("chunked")
             {
@@ -97,14 +112,20 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Option<ParsedHeader> {
             headers.push((key, val));
         }
     }
+    if is_chunked && content_length.is_some() {
+        return Err((
+            400,
+            "conflicting Transfer-Encoding and Content-Length headers",
+        ));
+    }
     let default_ka = !version.eq_ignore_ascii_case("HTTP/1.0");
     let keep_alive = !conn_close && (default_ka || conn_keep_alive);
-    Some(ParsedHeader {
+    Ok(ParsedHeader {
         method,
         path,
         query,
         headers,
-        content_length,
+        content_length: content_length.unwrap_or(0),
         is_chunked,
         is_ws_upgrade: has_upgrade,
         keep_alive,
@@ -153,6 +174,7 @@ fn reason_phrase(status: u16) -> &'static str {
         415 => "Unsupported Media Type",
         426 => "Upgrade Required",
         501 => "Not Implemented",
+        503 => "Service Unavailable",
         _ => "Internal Server Error",
     }
 }

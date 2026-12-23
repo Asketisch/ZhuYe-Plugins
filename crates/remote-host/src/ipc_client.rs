@@ -1,15 +1,65 @@
 //! Sidecar TCP 双向帧协议循环实现（独立进程与测试内嵌共用）。
 
+use serde_json::Value;
+use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use zhuye_remote_ipc::{
-    DEFAULT_DAEMON_PORT, HostPushEvent, HostToRemoteMsg, REMOTE_IPC_PROTOCOL_VERSION, RemoteConfig,
-    RemoteToHostMsg, encode_frame, read_frame, write_frame,
+    DEFAULT_DAEMON_PORT, HostPushEvent, HostToRemoteMsg, MAX_REMOTE_IPC_FRAME_BYTES,
+    REMOTE_IPC_PROTOCOL_VERSION, RemoteConfig, RemoteToHostMsg, encode_frame, read_frame,
+    write_frame,
 };
 
 use crate::dispatch::{RuntimeContext, handle_request};
 use crate::runtime_state::SidecarState;
 use crate::server;
+
+async fn read_raw_frame<R: tokio::io::AsyncRead + Unpin>(
+    reader: &mut R,
+) -> Result<Vec<u8>, String> {
+    let mut len_buf = [0u8; 4];
+    reader
+        .read_exact(&mut len_buf)
+        .await
+        .map_err(|e| format!("读取 IPC 帧长度失败: {e}"))?;
+    let len = u32::from_le_bytes(len_buf) as usize;
+    if len == 0 || len > MAX_REMOTE_IPC_FRAME_BYTES {
+        return Err(format!("非法 IPC 帧长度: {len}"));
+    }
+    let mut buf = vec![0u8; len];
+    reader
+        .read_exact(&mut buf)
+        .await
+        .map_err(|e| format!("读取 IPC 帧正文失败: {e}"))?;
+    Ok(buf)
+}
+
+fn decode_host_msg_tolerant(payload: &[u8]) -> Result<Option<HostToRemoteMsg>, String> {
+    match serde_json::from_slice::<HostToRemoteMsg>(payload) {
+        Ok(msg) => Ok(Some(msg)),
+        Err(err) => {
+            if let Ok(val) = serde_json::from_slice::<Value>(payload)
+                && val.get("kind").and_then(Value::as_str) == Some("push")
+                && let Some(push_ev) = val.get("event").and_then(Value::as_object)
+                && push_ev.get("push").and_then(Value::as_str) == Some("hosted_session_event")
+                && push_ev.get("stream_id").and_then(Value::as_u64).is_some()
+                && let Some(ev_msg_type) = push_ev
+                    .get("event")
+                    .and_then(|e| e.get("msg"))
+                    .and_then(|m| m.get("type"))
+                    .and_then(Value::as_str)
+            {
+                tracing::warn!(
+                    target: "zhuye_remote_host",
+                    event_type = ev_msg_type,
+                    "跳过当前协议版本尚不识别的 hosted_session_event 推送帧: {err}"
+                );
+                return Ok(None);
+            }
+            Err(format!("反序列化 IPC 帧失败: {err}"))
+        }
+    }
+}
 
 /// 连接宿主监听地址、完成 Hello/Ready 握手并驱动 RPC/Push/Shutdown 主循环。
 pub async fn run_sidecar_client(addr: &str, expected_token: &str) -> Result<(), String> {
@@ -110,8 +160,16 @@ pub async fn run_sidecar_client(addr: &str, expected_token: &str) -> Result<(), 
     });
 
     loop {
-        let msg = match read_frame::<_, HostToRemoteMsg>(&mut reader).await {
-            Ok(msg) => msg,
+        let raw_payload = match read_raw_frame(&mut reader).await {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                tracing::warn!(target: "zhuye_remote_host", "宿主 IPC 读帧结束: {e}");
+                break;
+            }
+        };
+        let msg = match decode_host_msg_tolerant(&raw_payload) {
+            Ok(Some(msg)) => msg,
+            Ok(None) => continue,
             Err(e) => {
                 tracing::warn!(target: "zhuye_remote_host", "宿主 IPC 读帧结束: {e}");
                 break;
@@ -303,6 +361,110 @@ mod tests {
         assert!(
             TcpStream::connect(("127.0.0.1", http_port)).await.is_err(),
             "HTTP listener stayed open after IPC disconnect"
+        );
+    }
+
+    #[tokio::test]
+    async fn run_sidecar_client_survives_unknown_plugin_ui_slot_push() {
+        let unknown_slot_push = serde_json::json!({
+            "kind": "push",
+            "event": {
+                "push": "hosted_session_event",
+                "stream_id": 7,
+                "event": {
+                    "id": "none",
+                    "seq": 1,
+                    "msg": {
+                        "type": "plugins_configured",
+                        "ui_hints": [{
+                            "plugin": "future-ext",
+                            "entries": [{
+                                "id": "p1",
+                                "slot": "future_unknown_slot",
+                                "label": "Future Panel"
+                            }]
+                        }]
+                    }
+                }
+            }
+        });
+        assert!(
+            super::decode_host_msg_tolerant(unknown_slot_push.to_string().as_bytes())
+                .expect("unknown push event must be skipped, not fail")
+                .is_none()
+        );
+        // 非 push 坏帧仍必须 fail-closed 报错。
+        let bad_non_push = br#"{"kind":"reverse_response","rev_id":1,"result":"not-an-enum"}"#;
+        assert!(super::decode_host_msg_tolerant(bad_non_push).is_err());
+
+        // 真实 IPC 循环验证：收到未知 PluginUiSlot 推送帧后，sidecar 继续处理后续请求并保持 HTTP 存活。
+        let host_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind host");
+        let host_addr = host_listener.local_addr().unwrap().to_string();
+        let free_port = {
+            let probe = TcpListener::bind("0.0.0.0:0").await.expect("probe port");
+            probe.local_addr().unwrap().port()
+        };
+        let client_task = tokio::spawn(async move { run_sidecar_client(&host_addr, "tok").await });
+        let (mut host_stream, _) = host_listener.accept().await.expect("accept");
+        let _: RemoteToHostMsg = read_frame(&mut host_stream).await.expect("auth");
+        write_frame(
+            &mut host_stream,
+            &HostToRemoteMsg::Hello {
+                token: "tok".into(),
+                protocol_version: REMOTE_IPC_PROTOCOL_VERSION,
+                submodule_version: "0.1.29".into(),
+                zhuye_home: None,
+                is_isolated: true,
+                config: RemoteConfig {
+                    port: free_port,
+                    auth_token: Some("HTTP-TOK".into()),
+                    auto_start_daemon: true,
+                    trust_mode: TailscaleTrustMode::TokenOnly,
+                    ..Default::default()
+                },
+                download_accel: DownloadAccelSnapshot::default(),
+            },
+        )
+        .await
+        .unwrap();
+        let _: RemoteToHostMsg = read_frame(&mut host_stream).await.expect("ready");
+
+        // 注入未知槽位推送帧，随后发送 status_server_state 请求确认 IPC 未中断。
+        write_frame(&mut host_stream, &unknown_slot_push)
+            .await
+            .unwrap();
+        write_frame(
+            &mut host_stream,
+            &HostToRemoteMsg::Request {
+                req_id: 99,
+                req: zhuye_remote_ipc::SidecarRequest::StatusServerState,
+            },
+        )
+        .await
+        .unwrap();
+        let resp = loop {
+            match read_frame::<_, RemoteToHostMsg>(&mut host_stream)
+                .await
+                .expect("read response after unknown push")
+            {
+                RemoteToHostMsg::Response { req_id: 99, result } => break result,
+                RemoteToHostMsg::Push { .. } => continue,
+                other => panic!("unexpected msg: {other:?}"),
+            }
+        };
+        assert!(matches!(
+            resp,
+            Ok(zhuye_remote_ipc::SidecarResponse::OptionalU16(Some(p))) if p == free_port
+        ));
+        write_frame(&mut host_stream, &HostToRemoteMsg::Shutdown)
+            .await
+            .unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), client_task)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_ok()
         );
     }
 }

@@ -8,13 +8,70 @@
 
 use std::io::Read;
 
-use zhuye_safety_net::config::SafetyNetConfig;
+use serde_json::{Value, json};
+use zhuye_plugin_mcp::run_hook_guarded;
+use zhuye_safety_net::config::{SafetyMode, SafetyNetConfig};
 use zhuye_safety_net::evaluate_pre_tool_hook;
+
+fn panic_decision(mode: SafetyMode) -> Value {
+    match mode {
+        SafetyMode::Off => json!({ "decision": "allow" }),
+        SafetyMode::Warn => json!({
+            "decision": "inject",
+            "content": "[safety-net:panic] 钩子内部异常，本次调用未完成安全校验"
+        }),
+        SafetyMode::Standard => json!({
+            "decision": "ask",
+            "reason": "[safety-net:panic] 钩子内部异常，无法完成安全校验，请人工确认"
+        }),
+        SafetyMode::Strict => json!({
+            "decision": "deny",
+            "reason": "[safety-net:panic] 钩子内部异常，strict 模式下拒绝放行"
+        }),
+    }
+}
 
 fn main() {
     let cfg = SafetyNetConfig::from_env();
-    let mut raw = String::new();
-    let _ = std::io::stdin().read_to_string(&mut raw);
-    let decision = evaluate_pre_tool_hook(&raw, &cfg);
+    let mode = cfg.safety_mode();
+    let decision = run_hook_guarded(
+        || {
+            let mut raw = String::new();
+            let _ = std::io::stdin().read_to_string(&mut raw);
+            evaluate_pre_tool_hook(&raw, &cfg)
+        },
+        || panic_decision(mode),
+    );
     println!("{decision}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panic_decision_respects_safety_mode() {
+        assert_eq!(panic_decision(SafetyMode::Off)["decision"], json!("allow"));
+        assert_eq!(
+            panic_decision(SafetyMode::Warn)["decision"],
+            json!("inject")
+        );
+        assert_eq!(
+            panic_decision(SafetyMode::Standard)["decision"],
+            json!("ask")
+        );
+        assert_eq!(
+            panic_decision(SafetyMode::Strict)["decision"],
+            json!("deny")
+        );
+        assert!(
+            run_hook_guarded(
+                || -> Value { panic!("boom") },
+                || panic_decision(SafetyMode::Strict)
+            )["reason"]
+                .as_str()
+                .unwrap()
+                .contains("safety-net:panic")
+        );
+    }
 }

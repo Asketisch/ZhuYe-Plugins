@@ -70,7 +70,6 @@ export function createWorkspaceAndTerminal(ctx) {
   let curRel = "";
   let editingFile = null;
   let originalContent = "";
-  let isEditing = false;
   let ptyWs = null;
   let termFontPx = 12.5;
   let termRaf = null;
@@ -223,7 +222,6 @@ export function createWorkspaceAndTerminal(ctx) {
   }
 
   function closeFileViewer() {
-    isEditing = false;
     $("file-viewer").classList.add("hidden");
     $("file-viewer-placeholder").classList.remove("hidden");
   }
@@ -236,7 +234,6 @@ export function createWorkspaceAndTerminal(ctx) {
       const content = typeof data === "string" ? data : (data.content ?? "");
       editingFile = relPath;
       originalContent = content;
-      isEditing = false;
 
       $("file-viewer-path").textContent = relPath;
       if (data?.binary) {
@@ -269,7 +266,6 @@ export function createWorkspaceAndTerminal(ctx) {
       const next = $("file-viewer-edit").value;
       await ctx.apiPost("/v1/fs/write", { workspace: ws, path: editingFile, content: next });
       originalContent = next;
-      isEditing = false;
       renderNumberedCode(next, editingFile);
       $("file-viewer-code").classList.remove("hidden");
       $("file-viewer-edit").classList.add("hidden");
@@ -401,7 +397,7 @@ export function createWorkspaceAndTerminal(ctx) {
             el("div", { class: "session-list" },
               ...arr.map((f) => {
                 const p = f.path || "";
-                const codeRaw = String(f.status || "M").trim()[0].toUpperCase();
+                const codeRaw = (String(f.status || "M").trim()[0] || "M").toUpperCase();
                 const codeCls = "MADRU".includes(codeRaw) ? `git-code-${codeRaw}` : "git-code-M";
                 return el(
                   "div",
@@ -535,7 +531,6 @@ export function createWorkspaceAndTerminal(ctx) {
     $("btn-file-close").addEventListener("click", closeFileViewer);
     $("btn-file-copy").addEventListener("click", () => copyToClipboard(originalContent, ctx.toast));
     $("btn-file-edit").addEventListener("click", () => {
-      isEditing = true;
       $("file-viewer-code").classList.add("hidden");
       $("file-viewer-edit").value = originalContent;
       $("file-viewer-edit").classList.remove("hidden");
@@ -544,7 +539,6 @@ export function createWorkspaceAndTerminal(ctx) {
       $("btn-file-cancel").classList.remove("hidden");
     });
     $("btn-file-cancel").addEventListener("click", () => {
-      isEditing = false;
       $("file-viewer-edit").classList.add("hidden");
       $("file-viewer-code").classList.remove("hidden");
       $("btn-file-save").classList.add("hidden");

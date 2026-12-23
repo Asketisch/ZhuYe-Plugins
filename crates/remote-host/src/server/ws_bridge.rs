@@ -32,8 +32,8 @@ impl Default for WsRelayHub {
 
 impl WsRelayHub {
     pub fn new() -> Self {
-        let (session_events_tx, _) = broadcast::channel(512);
-        let (pty_frames_tx, _) = broadcast::channel(512);
+        let (session_events_tx, _) = broadcast::channel(2048);
+        let (pty_frames_tx, _) = broadcast::channel(1024);
         Self {
             session_events_tx,
             pty_frames_tx,
@@ -158,21 +158,46 @@ pub async fn handle_ws_session(
                     }
                 }
                 Ok(_) => {}
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::warn!(
+                        target: "zhuye_remote_host",
+                        stream_id,
+                        skipped,
+                        "会话事件广播溢出，已跳过事件"
+                    );
+                    let ev = Event {
+                        id: zhuye_protocol::EVENT_ID_NONE.to_string(),
+                        seq: 0,
+                        msg: zhuye_protocol::EventMsg::Error(zhuye_protocol::ErrorEvent {
+                            code: "event_stream_lagged".into(),
+                            message: format!(
+                                "实时事件流缓冲溢出，已跳过 {skipped} 条事件；请刷新会话快照"
+                            ),
+                            details: Some(serde_json::json!({ "skipped": skipped })),
+                        }),
+                    };
+                    if !send_ws_json(&mut ws, &ev).await {
+                        break;
+                    }
+                }
                 Err(_) => break,
             },
             inbound = ws.next() => match inbound {
                 Some(Ok(Message::Text(txt))) => {
-                    if let Ok(sub) = serde_json::from_str::<Submission>(&txt) {
-                        // 实时读取最新配置：Desktop 关闭允许写入后立即对已建连会话生效。
-                        let live_cfg = state.config();
-                        if !live_cfg.allow_remote_write && !is_readonly_op(&sub.op) {
+                    let sub = match serde_json::from_str::<Submission>(&txt) {
+                        Ok(sub) => sub,
+                        Err(err) => {
+                            tracing::debug!(
+                                target: "zhuye_remote_host",
+                                stream_id,
+                                "收到无法解析的 Submission 帧: {err}"
+                            );
                             let ev = Event {
-                                id: sub.id,
+                                id: zhuye_protocol::EVENT_ID_NONE.to_string(),
                                 seq: 0,
                                 msg: zhuye_protocol::EventMsg::Error(zhuye_protocol::ErrorEvent {
-                                    code: "remote_write_disabled".into(),
-                                    message: "当前桌面端已关闭远程写入与交互权限".into(),
+                                    code: "invalid_submission".into(),
+                                    message: format!("无法解析客户端 Submission 消息: {err}"),
                                     details: None,
                                 }),
                             };
@@ -181,25 +206,42 @@ pub async fn handle_ws_session(
                             }
                             continue;
                         }
-                        if let Err(err) = state
-                            .call_host(HostReverseReq::HostedSessionSubmit {
-                                stream_id,
-                                submission: Box::new(sub),
-                            })
-                            .await
-                        {
-                            let ev = Event {
-                                id: zhuye_protocol::EVENT_ID_NONE.to_string(),
-                                seq: 0,
-                                msg: zhuye_protocol::EventMsg::Error(zhuye_protocol::ErrorEvent {
-                                    code: "remote_submit_failed".into(),
-                                    message: err,
-                                    details: None,
-                                }),
-                            };
-                            if !send_ws_json(&mut ws, &ev).await {
-                                break;
-                            }
+                    };
+                    // 实时读取最新配置：Desktop 关闭允许写入后立即对已建连会话生效。
+                    let live_cfg = state.config();
+                    if !live_cfg.allow_remote_write && !is_readonly_op(&sub.op) {
+                        let ev = Event {
+                            id: sub.id,
+                            seq: 0,
+                            msg: zhuye_protocol::EventMsg::Error(zhuye_protocol::ErrorEvent {
+                                code: "remote_write_disabled".into(),
+                                message: "当前桌面端已关闭远程写入与交互权限".into(),
+                                details: None,
+                            }),
+                        };
+                        if !send_ws_json(&mut ws, &ev).await {
+                            break;
+                        }
+                        continue;
+                    }
+                    if let Err(err) = state
+                        .call_host(HostReverseReq::HostedSessionSubmit {
+                            stream_id,
+                            submission: Box::new(sub),
+                        })
+                        .await
+                    {
+                        let ev = Event {
+                            id: zhuye_protocol::EVENT_ID_NONE.to_string(),
+                            seq: 0,
+                            msg: zhuye_protocol::EventMsg::Error(zhuye_protocol::ErrorEvent {
+                                code: "remote_submit_failed".into(),
+                                message: err,
+                                details: None,
+                            }),
+                        };
+                        if !send_ws_json(&mut ws, &ev).await {
+                            break;
                         }
                     }
                 }
@@ -275,7 +317,21 @@ pub async fn handle_ws_pty(
                     }
                 }
                 Ok(_) => {}
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::warn!(
+                        target: "zhuye_remote_host",
+                        pty_id,
+                        skipped,
+                        "PTY 输出广播溢出，已跳过帧"
+                    );
+                    let _ = send_ws_json(
+                        &mut ws,
+                        &WsPtyFrame::Error {
+                            msg: format!("终端输出缓冲溢出，已丢弃 {skipped} 帧"),
+                        },
+                    )
+                    .await;
+                }
                 Err(_) => break,
             },
             inbound = ws.next() => match inbound {
@@ -290,27 +346,38 @@ pub async fn handle_ws_pty(
                         .await;
                         break;
                     }
-                    if let Ok(frame) = serde_json::from_str::<WsPtyFrame>(&txt) {
-                        match frame {
-                            WsPtyFrame::Input { data_b64 } => {
-                                let _ = state
-                                    .call_host(HostReverseReq::LocalPtyWrite {
-                                        id: pty_id.clone(),
-                                        data_b64,
-                                    })
-                                    .await;
-                            }
-                            WsPtyFrame::Resize { cols, rows } => {
-                                let _ = state
-                                    .call_host(HostReverseReq::LocalPtyResize {
-                                        id: pty_id.clone(),
-                                        cols,
-                                        rows,
-                                    })
-                                    .await;
-                            }
-                            _ => {}
+                    let frame = match serde_json::from_str::<WsPtyFrame>(&txt) {
+                        Ok(frame) => frame,
+                        Err(err) => {
+                            let _ = send_ws_json(
+                                &mut ws,
+                                &WsPtyFrame::Error {
+                                    msg: format!("无法解析终端控制帧: {err}"),
+                                },
+                            )
+                            .await;
+                            continue;
                         }
+                    };
+                    match frame {
+                        WsPtyFrame::Input { data_b64 } => {
+                            let _ = state
+                                .call_host(HostReverseReq::LocalPtyWrite {
+                                    id: pty_id.clone(),
+                                    data_b64,
+                                })
+                                .await;
+                        }
+                        WsPtyFrame::Resize { cols, rows } => {
+                            let _ = state
+                                .call_host(HostReverseReq::LocalPtyResize {
+                                    id: pty_id.clone(),
+                                    cols,
+                                    rows,
+                                })
+                                .await;
+                        }
+                        _ => {}
                     }
                 }
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,

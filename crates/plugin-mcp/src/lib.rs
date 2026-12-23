@@ -136,6 +136,17 @@ where
     std::panic::catch_unwind(inner).unwrap_or_else(|_| json!({ "decision": "allow" }))
 }
 
+/// 策略感知型安全钩子的 panic 兜底入口：捕获 panic 并交由调用方按当前模式产出合法 JSON
+/// （如 `off -> allow`、`warn -> inject`、`standard -> ask`、`strict/block/enforce -> deny`），
+/// 避免直接退 101 无输出被宿主一律误判为无原因 `Deny`，同时绝不在严格模式下静默 fail-open。
+pub fn run_hook_guarded<F, P>(inner: F, on_panic: P) -> Value
+where
+    F: FnOnce() -> Value + std::panic::UnwindSafe,
+    P: FnOnce() -> Value,
+{
+    std::panic::catch_unwind(inner).unwrap_or_else(|_| on_panic())
+}
+
 /// 运行同步 stdio MCP 服务器主循环。
 pub fn run_stdio_sync<F>(server_name: &str, version: &str, tools_list: Value, mut call_fn: F)
 where
@@ -643,6 +654,21 @@ mod tests {
         assert_eq!(
             run_fail_open(|| json!({ "decision": "inject", "content": "x" })),
             json!({ "decision": "inject", "content": "x" })
+        );
+        let guarded_panic = run_hook_guarded(
+            || -> Value { panic!("boom") },
+            || json!({ "decision": "deny", "reason": "panic" }),
+        );
+        assert_eq!(
+            guarded_panic,
+            json!({ "decision": "deny", "reason": "panic" })
+        );
+        assert_eq!(
+            run_hook_guarded(
+                || json!({ "decision": "ask", "reason": "ok" }),
+                || json!({ "decision": "deny" }),
+            ),
+            json!({ "decision": "ask", "reason": "ok" })
         );
     }
 

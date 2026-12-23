@@ -45,7 +45,7 @@
 |---|---|
 | `crates/kms/**` | [crates/kms/AGENTS.md](crates/kms/AGENTS.md) |
 | `crates/memory-distill/**` | [crates/memory-distill/AGENTS.md](crates/memory-distill/AGENTS.md) |
-| `crates/remote-host/**` | [crates/remote-host/AGENTS.md](crates/remote-host/AGENTS.md) |
+| `crates/remote-host/**` | [crates/remote-host/AGENTS.md](crates/remote-host/AGENTS.md)；改 `src/server/web/**` 或鉴权/HTTP/WS 行为时以本仓为插件发布真源并同步至 `Asketisch/ZhuYe-Desktop/crates/remote-host` |
 | `crates/remote-ipc/**` | [crates/remote-ipc/AGENTS.md](crates/remote-ipc/AGENTS.md)；改协议字段时并查 remote-host 篇与不变量 2 的 Desktop 同步要求 |
 | `plugins/catalog.toml` 或任一 `plugins/<dir>/plugin.toml` 版本 | 根篇「核心不变量」1/2；跑 `python3 scripts/sync_catalog.py --check` |
 | `.github/workflows/**` | 根篇「单一发布产物规则」与 `tests/test_workflows.py` 守卫；踩坑见 [LESSONS.md](LESSONS.md) |

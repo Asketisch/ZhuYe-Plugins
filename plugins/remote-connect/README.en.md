@@ -11,7 +11,7 @@ When `remote-connect` is enabled, it serves a built-in zero-dependency mobile we
 - **Live Desktop sessions**: Attaches to foreground/background Desktop sessions (disconnect or `Op::Shutdown` never cancels the host session), with bounded in-flight streaming preview, messaging, mid-turn `Steer`, interrupt, compact, and rename.
 - **Approvals & prompts**: Tool/Hook/Plan approvals, `AskUserQuestion`, `AskUserInput`, and MCP elicitation cards.
 - **Workspace & PTY**: File browser/editor, search, Git status/diff/stage/commit, and interactive PTY terminal (all mutations and PTY dynamically gated by `allow_remote_write`).
-- **Security**: `same-user-auto` blocks non-Tailnet clients even on static assets (`403`); token modes exchange tokens for `HttpOnly; SameSite=Strict` cookies with same-origin CSRF/CSWSH checks. For HTTPS PWA install & voice input, optionally run: `tailscale serve --bg 4732`.
+- **Security**: `same-user-auto` blocks non-Tailnet clients even on static assets (`403`); direct loopback requests require a configured `auth_token` (`401` when missing), and proxied loopback requests (e.g. `tailscale serve --bg 4732` forwarding to `127.0.0.1`) return `403` without `auth_token` and are rejected under `same-user-plus-token` because WHOIS cannot verify the forwarded peer. Token modes exchange tokens for `HttpOnly; SameSite=Strict` cookies with same-origin CSRF/CSWSH checks. For HTTPS PWA install & voice input, configure `auth_token` first before running: `tailscale serve --bg 4732`.
 
 ## Download & Install
 

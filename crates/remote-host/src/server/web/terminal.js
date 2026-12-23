@@ -225,7 +225,8 @@ export function createTerminalScreen(maxLines = 800) {
           if (next === undefined) { escBuf = "\x1b"; break; }
           if (next === "[") {
             let j = i + 2;
-            while (j < s.length && !/[A-Za-z]/.test(s[j])) j += 1;
+            // 按 ECMA-48 规范匹配 CSI 终结字节（0x40..=0x7E，含 @ / ~ 等）。
+            while (j < s.length && !/[@-~]/.test(s[j])) j += 1;
             if (j >= s.length) { escBuf = s.slice(i); break; }
             handleCsi(s.slice(i + 2, j + 1));
             i = j + 1;

@@ -22,7 +22,13 @@ pub(super) async fn handle_mobile_auth(
 ) -> (u16, String, Vec<(&'static str, String)>) {
     let cfg = ctx.state.config();
     let self_uid = ts_live.and_then(|t| t.self_user.as_ref().map(|u| u.user_id));
-    if let Err(reason) = check_network_boundary(peer_ip, cfg.trust_mode, self_uid).await {
+    let has_token = cfg
+        .auth_token
+        .as_deref()
+        .is_some_and(|t| !t.trim().is_empty());
+    if let Err(reason) =
+        check_network_boundary(peer_ip, headers, cfg.trust_mode, self_uid, has_token).await
+    {
         let (st, msg) = json_err(403, &reason);
         return (st, msg, Vec::new());
     }
@@ -38,20 +44,23 @@ pub(super) async fn handle_mobile_auth(
             return (st, msg, Vec::new());
         }
     };
-    let has_token = cfg
-        .auth_token
-        .as_deref()
-        .is_some_and(|t| !t.trim().is_empty());
     let needs_token = matches!(
         cfg.trust_mode,
         TailscaleTrustMode::TokenOnly | TailscaleTrustMode::SameUserPlusToken
-    ) || (peer_ip.is_loopback() && has_token);
+    ) || peer_ip.is_loopback();
     if !needs_token {
         return (
             200,
             serde_json::json!({ "ok": true, "auth_required": false }).to_string(),
             Vec::new(),
         );
+    }
+    if !has_token {
+        let (st, msg) = json_err(
+            401,
+            "auth_token is required for loopback requests under same-user-auto",
+        );
+        return (st, msg, Vec::new());
     }
     if !tokens_match(cfg.auth_token.as_deref(), Some(req.token.trim())) {
         let (st, msg) = json_err(401, "invalid token");
@@ -143,6 +152,7 @@ pub(super) async fn serve_qr_svg(
 
 pub(super) async fn dispatch_mobile_api(
     ctx: &ServerContext,
+    peer_ip: IpAddr,
     ts_live: Option<TailscaleStatus>,
     method: &str,
     path: &str,
@@ -168,7 +178,7 @@ pub(super) async fn dispatch_mobile_api(
             let auth_required = matches!(
                 cfg.trust_mode,
                 TailscaleTrustMode::TokenOnly | TailscaleTrustMode::SameUserPlusToken
-            );
+            ) || peer_ip.is_loopback();
             let payload = serde_json::json!({
                 "host_name": ts.host_name.unwrap_or_default(),
                 "dns_name": ts.dns_name.unwrap_or_default(),

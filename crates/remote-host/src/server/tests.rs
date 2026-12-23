@@ -258,11 +258,27 @@ async fn token_only_auth_and_mobile_web_cookie_csrf_and_toggle() {
 async fn auth_helpers_and_readonly_op_whitelist_enforce_boundaries() {
     let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
     assert!(matches!(
-        authorize_request(ip, TailscaleTrustMode::TokenOnly, Some("abc"), None, None).await,
+        authorize_request(
+            ip,
+            &[],
+            TailscaleTrustMode::TokenOnly,
+            Some("abc"),
+            None,
+            None
+        )
+        .await,
         AuthOutcome::Unauthorized(_)
     ));
     assert!(matches!(
-        authorize_web_shell(ip, TailscaleTrustMode::TokenOnly, Some("abc"), None, None).await,
+        authorize_web_shell(
+            ip,
+            &[],
+            TailscaleTrustMode::TokenOnly,
+            Some("abc"),
+            None,
+            None
+        )
+        .await,
         AuthOutcome::ShowLogin
     ));
     // SameUserAuto 下公网 IP 访问静态外壳也必须 403 Forbidden。
@@ -270,6 +286,7 @@ async fn auth_helpers_and_readonly_op_whitelist_enforce_boundaries() {
     assert!(matches!(
         authorize_web_shell(
             public_ip,
+            &[],
             TailscaleTrustMode::SameUserAuto,
             None,
             Some(1),

@@ -11,7 +11,7 @@
 - **实时会话**：挂载 Desktop 前台/后台活跃会话（断连或 `Op::Shutdown` 不影响桌面主会话），支持在途流式输出恢复、发送消息、运行中引导（Steer）、中断与压缩/重命名。
 - **审批与问答**：工具/Hook/Plan 审批、`AskUserQuestion` 多选题、`AskUserInput` 自由文本与 MCP Elicitation。
 - **工作区与终端**：文件浏览/编辑、全文搜索、Git 状态/Diff/暂存/提交，以及交互式 PTY 终端（写操作与终端受 `allow_remote_write` 实时门控）。
-- **鉴权与安全**：`same-user-auto` 下仅放行同 Tailscale 账号设备（非 Tailnet 来源连静态页也返回 `403`）；`same-user-plus-token` / `token-only` 下经 `HttpOnly; SameSite=Strict` Cookie 交换与 `Origin == Host` 同源 CSRF/CSWSH 防护。如需 HTTPS PWA 安装或语音听写，可选执行：`tailscale serve --bg 4732`。
+- **鉴权与安全**：`same-user-auto` 下仅放行同 Tailscale 账号设备（非 Tailnet 来源连静态页也返回 `403`）；本机回环请求需配置并提供 `auth_token`（无 token 返回 `401`），携带代理头（如 `tailscale serve --bg 4732` 反代至 `127.0.0.1`）在无 token 时返回 `403`、`same-user-plus-token` 下因无法核验原始对端 WHOIS 亦拒绝。`same-user-plus-token` / `token-only` 下经 `HttpOnly; SameSite=Strict` Cookie 交换与 `Origin == Host` 同源 CSRF/CSWSH 防护。如需 HTTPS PWA 安装或语音听写，请先配置 `auth_token` 后再执行：`tailscale serve --bg 4732`。
 
 ## 下载与安装
 

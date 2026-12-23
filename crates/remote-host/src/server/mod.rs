@@ -2,23 +2,26 @@
 
 pub mod auth;
 mod http;
+mod http_dispatch;
+mod limits;
 mod mobile_api;
 mod web;
 pub mod ws_bridge;
 
 #[cfg(test)]
+mod auth_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod ws_tests;
 
-use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{RwLock, watch};
-use zhuye_remote_ipc::{HostReverseReq, HostReverseResp, SidecarPushEvent, TailscaleStatus};
+use zhuye_remote_ipc::{SidecarPushEvent, TailscaleStatus};
 
 use self::auth::{
     AuthOutcome, authorize_request, authorize_web_shell, extract_request_token, json_err,
@@ -28,9 +31,10 @@ use self::http::{
     KEEPALIVE_IDLE_TIMEOUT, parse_http_headers, peek_headers, read_request_body,
     write_json_response, write_json_with_headers, write_unauthorized,
 };
+use self::http_dispatch::dispatch_http;
+use self::limits::ConnectionLimiter;
 use self::mobile_api::{
-    build_identity_json, dispatch_mobile_api, handle_mobile_auth, handle_mobile_logout,
-    serve_qr_svg,
+    dispatch_mobile_api, handle_mobile_auth, handle_mobile_logout, serve_qr_svg,
 };
 use self::web::{is_web_shell_path, serve_web_asset};
 pub use self::ws_bridge::WsRelayHub;
@@ -51,6 +55,7 @@ struct ServerContext {
     state: SidecarState,
     hub: WsRelayHub,
     ts_cache: RwLock<CachedTsIdentity>,
+    limiter: ConnectionLimiter,
     port: u16,
 }
 
@@ -105,6 +110,23 @@ pub async fn start_with_options(
     port: u16,
     update_global: bool,
 ) -> std::io::Result<(u16, watch::Sender<bool>)> {
+    start_with_limiter(
+        state,
+        hub,
+        port,
+        update_global,
+        ConnectionLimiter::default_limits(),
+    )
+    .await
+}
+
+async fn start_with_limiter(
+    state: SidecarState,
+    hub: WsRelayHub,
+    port: u16,
+    update_global: bool,
+    limiter: ConnectionLimiter,
+) -> std::io::Result<(u16, watch::Sender<bool>)> {
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = TcpListener::bind(addr).await?;
     let bound = listener.local_addr()?.port();
@@ -126,6 +148,7 @@ pub async fn start_with_options(
             fetched_at: initial_ts.as_ref().map(|_| Instant::now()),
             status: initial_ts,
         }),
+        limiter,
         port: bound,
     });
 
@@ -137,14 +160,25 @@ pub async fn start_with_options(
         loop {
             tokio::select! {
                 _ = stop_rx.changed() => {
-                    if *stop_rx.borrow() {
-                        break;
-                    }
+                    if *stop_rx.borrow() { break; }
                 }
                 accept = listener.accept() => match accept {
-                    Ok((stream, peer)) => {
+                    Ok((mut stream, peer)) => {
+                        let Some(guard) = ctx.limiter.try_acquire(peer.ip()) else {
+                            tokio::spawn(async move {
+                                let _ = write_json_response(
+                                    &mut stream,
+                                    503,
+                                    json_err(503, "too many concurrent connections").1,
+                                    false,
+                                )
+                                .await;
+                            });
+                            continue;
+                        };
                         let c = Arc::clone(&ctx);
                         tokio::spawn(async move {
+                            let _guard = guard;
                             handle_connection(stream, peer, c).await;
                         });
                     }
@@ -176,23 +210,20 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
         let Some(peeked) = peek_headers(&stream, wait).await else {
             return;
         };
-        let Some(parsed) = parse_http_headers(&peeked) else {
-            let _ = write_json_response(
-                &mut stream,
-                400,
-                json_err(400, "malformed http request").1,
-                false,
-            )
-            .await;
-            return;
+        let parsed = match parse_http_headers(&peeked) {
+            Ok(p) => p,
+            Err((st, msg)) => {
+                let _ = write_json_response(&mut stream, st, json_err(st, msg).1, false).await;
+                return;
+            }
         };
 
         let cfg = ctx.state.config();
         let provided_token = extract_request_token(&parsed.headers, parsed.query.as_deref());
-        let ts_live = if peer.ip().is_loopback() || parsed.path == "/v1/identity" {
-            None
-        } else {
+        let ts_live = if should_fetch_tailscale(peer.ip()) {
             Some(ctx.current_tailscale().await)
+        } else {
+            None
         };
         let self_user_id = ts_live
             .as_ref()
@@ -212,6 +243,7 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
             }
             let auth = authorize_web_shell(
                 peer.ip(),
+                &parsed.headers,
                 cfg.trust_mode,
                 cfg.auth_token.as_deref(),
                 self_user_id,
@@ -295,6 +327,7 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
         // 3) 其余全部 API 与 WebSocket：强制完整鉴权。
         match authorize_request(
             peer.ip(),
+            &parsed.headers,
             cfg.trust_mode,
             cfg.auth_token.as_deref(),
             self_user_id,
@@ -303,8 +336,12 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
         .await
         {
             AuthOutcome::Allowed => {}
-            AuthOutcome::ShowLogin | AuthOutcome::Unauthorized(_) => {
+            AuthOutcome::ShowLogin => {
                 let _ = write_unauthorized(&mut stream, "missing or invalid bearer token").await;
+                return;
+            }
+            AuthOutcome::Unauthorized(msg) => {
+                let _ = write_unauthorized(&mut stream, msg).await;
                 return;
             }
             AuthOutcome::Forbidden(msg) => {
@@ -387,7 +424,15 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
         };
 
         let (status, resp_body) = if parsed.path.starts_with("/mobile/api/") {
-            dispatch_mobile_api(&ctx, ts_live, &parsed.method, &parsed.path, &query_map).await
+            dispatch_mobile_api(
+                &ctx,
+                peer.ip(),
+                ts_live,
+                &parsed.method,
+                &parsed.path,
+                &query_map,
+            )
+            .await
         } else {
             dispatch_http(
                 &ctx,
@@ -409,79 +454,8 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
     }
 }
 
-async fn dispatch_http(
-    ctx: &ServerContext,
-    ts_live: Option<TailscaleStatus>,
-    method: &str,
-    path: &str,
-    query: &HashMap<String, String>,
-    body: &[u8],
-) -> (u16, String) {
-    let get_only = [
-        "/status",
-        "/v1/identity",
-        "/v1/workspaces",
-        "/v1/fs/browse",
-        "/v1/sessions",
-    ];
-    if get_only.contains(&path) && method != "GET" {
-        return json_err(405, &format!("method {method} not allowed; use GET {path}"));
-    }
-
-    let cfg = ctx.state.config();
-    match (method, path) {
-        ("GET", "/status") => {
-            let host_status = match ctx.state.call_host(HostReverseReq::GetHostStatus).await {
-                Ok(HostReverseResp::Json(v)) => v,
-                _ => serde_json::json!({}),
-            };
-            let payload = serde_json::json!({
-                "status": "ok",
-                "ready": host_status.get("ready").and_then(|v| v.as_bool()).unwrap_or(true),
-                "model": host_status.get("model").and_then(|v| v.as_str()).unwrap_or(""),
-                "workspace": host_status.get("workspace").and_then(|v| v.as_str()).unwrap_or(""),
-                "active_agent": host_status.get("active_agent").and_then(|v| v.as_str()),
-                "session_id": host_status.get("session_id").and_then(|v| v.as_str()),
-                "share_workspaces": cfg.share_workspaces,
-                "allow_remote_write": cfg.allow_remote_write,
-                "mobile_web_enabled": cfg.enable_mobile_web,
-                "trust_mode": cfg.trust_mode,
-                "version": env!("CARGO_PKG_VERSION"),
-                "submodule_version": ctx.state.submodule_version(),
-            });
-            (200, payload.to_string())
-        }
-        ("GET", "/v1/identity") => build_identity_json(ctx, ts_live).await,
-        ("GET", "/v1/workspaces") => {
-            if !cfg.share_workspaces {
-                return (200, "[]".to_string());
-            }
-            match ctx
-                .state
-                .call_host(HostReverseReq::ListLocalSharedWorkspaces)
-                .await
-            {
-                Ok(HostReverseResp::SharedWorkspaces(list)) => (
-                    200,
-                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string()),
-                ),
-                Ok(_) => (200, "[]".to_string()),
-                Err(e) => json_err(500, &e),
-            }
-        }
-        _ => match ctx
-            .state
-            .call_host(HostReverseReq::LocalWorkspaceHttpRpc {
-                method: method.to_string(),
-                path: path.to_string(),
-                query: query.clone(),
-                body: body.to_vec(),
-            })
-            .await
-        {
-            Ok(HostReverseResp::HttpReply { status, body }) => (status, body),
-            Ok(_) => json_err(500, "unexpected host reply for workspace rpc"),
-            Err(e) => json_err(500, &e),
-        },
-    }
+/// 判断该请求是否需要预先拉取本机 Tailscale 身份用于鉴权与 `/v1/identity`。
+/// 非回环请求（含 `/v1/identity`）必须拉取，否则 `SameUser*` 模式会因缺 `self_user_id` 必返 403。
+pub(super) fn should_fetch_tailscale(peer_ip: std::net::IpAddr) -> bool {
+    !peer_ip.is_loopback()
 }

@@ -249,3 +249,96 @@ async fn ws_blocks_writes_after_mid_session_revoke_and_allows_readonly_queries()
 
     let _ = stop_tx.send(true);
 }
+
+#[tokio::test]
+async fn ws_reports_invalid_frames_and_broadcast_lag_explicitly() {
+    let (state, _, _, _) = setup_ws_server(true);
+    let hub = WsRelayHub::new();
+    let (port, stop_tx) = start_with_options(state, hub.clone(), 0, false)
+        .await
+        .expect("bind");
+
+    let mut req = format!("ws://127.0.0.1:{port}/v1/ws/session?session_id=live-ws-1&live=1")
+        .into_client_request()
+        .unwrap();
+    req.headers_mut()
+        .insert("Cookie", "zhuye_mobile_auth=WS-TOK".parse().unwrap());
+    let (mut ws, _) = connect_async(req).await.expect("connect");
+    let _ = ws.next().await; // plugins_configured
+    let _ = ws.next().await; // session_configured
+
+    // M1: 无法解析的 Submission 必须回传 invalid_submission 错误事件。
+    ws.send(Message::Text(r#"{"bad":"submission"}"#.into()))
+        .await
+        .unwrap();
+    let bad_reply = tokio::time::timeout(Duration::from_secs(3), ws.next())
+        .await
+        .expect("invalid_submission timeout")
+        .expect("frame")
+        .expect("ok");
+    assert!(
+        bad_reply.to_text().unwrap().contains("invalid_submission"),
+        "expected invalid_submission, got {bad_reply:?}"
+    );
+
+    // M2: 超过广播缓冲（2048）必须收到 event_stream_lagged 错误事件。
+    for i in 0..2200 {
+        hub.dispatch_session_event(
+            999_999,
+            Event {
+                id: EVENT_ID_NONE.into(),
+                seq: i,
+                msg: EventMsg::PluginsConfigured(PluginsConfiguredEvent::default()),
+            },
+        );
+    }
+    let lag_reply = tokio::time::timeout(Duration::from_secs(3), ws.next())
+        .await
+        .expect("lagged timeout")
+        .expect("frame")
+        .expect("ok");
+    assert!(
+        lag_reply.to_text().unwrap().contains("event_stream_lagged"),
+        "expected event_stream_lagged, got {lag_reply:?}"
+    );
+    let _ = ws.close(None).await;
+
+    // PTY M1 + M2: 非法控制帧与广播溢出都必须回发 error 帧。
+    let mut pty_req = format!("ws://127.0.0.1:{port}/v1/ws/pty?workspace=/tmp")
+        .into_client_request()
+        .unwrap();
+    pty_req
+        .headers_mut()
+        .insert("Cookie", "zhuye_mobile_auth=WS-TOK".parse().unwrap());
+    let (mut pty_ws, _) = connect_async(pty_req).await.expect("pty connect");
+    pty_ws
+        .send(Message::Text(r#"{"type":"bogus"}"#.into()))
+        .await
+        .unwrap();
+    let pty_bad = tokio::time::timeout(Duration::from_secs(3), pty_ws.next())
+        .await
+        .expect("pty bad timeout")
+        .expect("frame")
+        .expect("ok");
+    assert!(
+        pty_bad.to_text().unwrap().contains("无法解析终端控制帧"),
+        "expected pty parse error, got {pty_bad:?}"
+    );
+    for _ in 0..1100 {
+        hub.dispatch_pty_frame(
+            "other-pty".into(),
+            r#"{"type":"output","data_b64":""}"#.into(),
+        );
+    }
+    let pty_lag = tokio::time::timeout(Duration::from_secs(3), pty_ws.next())
+        .await
+        .expect("pty lag timeout")
+        .expect("frame")
+        .expect("ok");
+    assert!(
+        pty_lag.to_text().unwrap().contains("终端输出缓冲溢出"),
+        "expected pty lag error, got {pty_lag:?}"
+    );
+
+    let _ = stop_tx.send(true);
+}

@@ -196,12 +196,51 @@ pub fn build_logout_cookie(secure: bool) -> String {
     format!("{MOBILE_AUTH_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{sec}")
 }
 
+/// 判断请求是否携带反向代理转发头（如 `tailscale serve` 反代至 `127.0.0.1`）。
+pub fn is_proxied_request(headers: &[(String, String)]) -> bool {
+    headers.iter().any(|(k, _)| {
+        k.eq_ignore_ascii_case("x-forwarded-for")
+            || k.eq_ignore_ascii_case("x-forwarded-proto")
+            || k.eq_ignore_ascii_case("x-real-ip")
+            || k.eq_ignore_ascii_case("forwarded")
+            || k.eq_ignore_ascii_case("tailscale-user-login")
+            || k.eq_ignore_ascii_case("tailscale-user-name")
+            || k.eq_ignore_ascii_case("tailscale-user-profile-pic")
+    })
+}
+
 /// 校验非 `TokenOnly` 模式的来源 IP 边界（Tailscale CGNAT/ULA 或 loopback）与 WHOIS 同账户。
 pub async fn check_network_boundary(
     peer_ip: IpAddr,
+    headers: &[(String, String)],
     trust_mode: TailscaleTrustMode,
     self_user_id: Option<i64>,
+    has_token: bool,
 ) -> Result<(), String> {
+    check_network_boundary_with(
+        peer_ip,
+        headers,
+        trust_mode,
+        self_user_id,
+        has_token,
+        |ip, uid| async move { verify_same_user_peer(ip, uid).await.map(|_| ()) },
+    )
+    .await
+}
+
+/// 可注入 WHOIS 校验函数的网络边界检查，便于单元测试覆盖非回环/CGNAT 分支。
+pub async fn check_network_boundary_with<F, Fut>(
+    peer_ip: IpAddr,
+    headers: &[(String, String)],
+    trust_mode: TailscaleTrustMode,
+    self_user_id: Option<i64>,
+    has_token: bool,
+    verify_peer: F,
+) -> Result<(), String>
+where
+    F: FnOnce(IpAddr, i64) -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
     if trust_mode == TailscaleTrustMode::TokenOnly {
         return Ok(());
     }
@@ -211,22 +250,63 @@ pub async fn check_network_boundary(
         ));
     }
     if peer_ip.is_loopback() {
+        if is_proxied_request(headers) {
+            return match trust_mode {
+                TailscaleTrustMode::SameUserAuto if has_token => Ok(()),
+                TailscaleTrustMode::SameUserAuto => Err(
+                    "proxied loopback request requires auth_token (tailscale whois cannot verify forwarded peer)"
+                        .into(),
+                ),
+                TailscaleTrustMode::SameUserPlusToken => Err(
+                    "proxied loopback request cannot verify tailscale whois under same-user-plus-token"
+                        .into(),
+                ),
+                TailscaleTrustMode::TokenOnly => Ok(()),
+            };
+        }
         return Ok(());
     }
     let Some(expected_uid) = self_user_id else {
         return Err("tailscale self user_id unavailable for whois verification".into());
     };
-    verify_same_user_peer(peer_ip, expected_uid).await?;
+    verify_peer(peer_ip, expected_uid).await?;
     Ok(())
 }
 
 pub async fn authorize_request(
     peer_ip: IpAddr,
+    headers: &[(String, String)],
     trust_mode: TailscaleTrustMode,
     expected_token: Option<&str>,
     self_user_id: Option<i64>,
     provided_token: Option<&str>,
 ) -> AuthOutcome {
+    authorize_request_with(
+        peer_ip,
+        headers,
+        trust_mode,
+        expected_token,
+        self_user_id,
+        provided_token,
+        |ip, uid| async move { verify_same_user_peer(ip, uid).await.map(|_| ()) },
+    )
+    .await
+}
+
+/// 可注入 WHOIS 校验函数的请求鉴权实现。
+pub async fn authorize_request_with<F, Fut>(
+    peer_ip: IpAddr,
+    headers: &[(String, String)],
+    trust_mode: TailscaleTrustMode,
+    expected_token: Option<&str>,
+    self_user_id: Option<i64>,
+    provided_token: Option<&str>,
+    verify_peer: F,
+) -> AuthOutcome
+where
+    F: FnOnce(IpAddr, i64) -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
     let has_token = expected_token.is_some_and(|t| !t.trim().is_empty());
 
     if trust_mode == TailscaleTrustMode::TokenOnly {
@@ -237,26 +317,30 @@ pub async fn authorize_request(
         };
     }
 
-    if let Err(reason) = check_network_boundary(peer_ip, trust_mode, self_user_id).await {
+    if let Err(reason) = check_network_boundary_with(
+        peer_ip,
+        headers,
+        trust_mode,
+        self_user_id,
+        has_token,
+        verify_peer,
+    )
+    .await
+    {
         return AuthOutcome::Forbidden(reason);
     }
 
     if peer_ip.is_loopback() {
-        return match trust_mode {
-            TailscaleTrustMode::SameUserAuto => {
-                if !has_token || tokens_match(expected_token, provided_token) {
-                    AuthOutcome::Allowed
-                } else {
-                    AuthOutcome::Unauthorized("missing or invalid bearer token")
-                }
-            }
-            TailscaleTrustMode::SameUserPlusToken | TailscaleTrustMode::TokenOnly => {
-                if tokens_match(expected_token, provided_token) {
-                    AuthOutcome::Allowed
-                } else {
-                    AuthOutcome::Unauthorized("missing or invalid bearer token")
-                }
-            }
+        // 回环地址不得免鉴权（避免本机任意进程/其他用户未授权读写工作区）。
+        if !has_token {
+            return AuthOutcome::Unauthorized(
+                "auth_token is required for loopback requests under same-user-auto",
+            );
+        }
+        return if tokens_match(expected_token, provided_token) {
+            AuthOutcome::Allowed
+        } else {
+            AuthOutcome::Unauthorized("missing or invalid bearer token")
         };
     }
 
@@ -277,6 +361,7 @@ pub async fn authorize_request(
 /// 静态网页外壳鉴权：网段/WHOIS 未通过仍返回 `Forbidden`；仅缺 Token 时放行纯静态登录壳。
 pub async fn authorize_web_shell(
     peer_ip: IpAddr,
+    headers: &[(String, String)],
     trust_mode: TailscaleTrustMode,
     expected_token: Option<&str>,
     self_user_id: Option<i64>,
@@ -284,6 +369,7 @@ pub async fn authorize_web_shell(
 ) -> AuthOutcome {
     match authorize_request(
         peer_ip,
+        headers,
         trust_mode,
         expected_token,
         self_user_id,
