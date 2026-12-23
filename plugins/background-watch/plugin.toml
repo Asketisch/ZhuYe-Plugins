@@ -8,6 +8,7 @@
 name = "background-watch"
 version = "0.1.0"
 description = "事件驱动后台进程监听：zero-polling background_wait 等待工具、background_kill 终止工具与空闲期自动唤醒续跑"
+license = "Apache-2.0"
 keywords = ["background", "watch", "wait", "process", "runtime-plugin"]
 
 [author]

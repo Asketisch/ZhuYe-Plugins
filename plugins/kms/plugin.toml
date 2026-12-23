@@ -8,6 +8,7 @@
 name = "kms"
 version = "0.1.0"
 description = "本地知识库 wiki:Markdown 多库分页 + grep 检索 + 洞见固化(dream)。存储于 ~/.zhuye/kms/"
+license = "Apache-2.0"
 keywords = ["kms", "knowledge", "wiki", "notes"]
 commands = "./commands"
 mcp_servers = "./.mcp.json"

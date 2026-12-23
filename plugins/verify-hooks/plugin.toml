@@ -22,5 +22,6 @@
 name = "verify-hooks"
 version = "0.1.0"
 description = "校验双 hook:Stop 前跑测试命令否决未通过轮次 + bash 输出失败特征检测提醒"
+license = "Apache-2.0"
 keywords = ["verify", "test", "hook", "gated"]
 commands = "./commands"

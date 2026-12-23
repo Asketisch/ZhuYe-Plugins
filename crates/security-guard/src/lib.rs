@@ -182,11 +182,31 @@ fn decode_jwt(token: &str, secret: Option<&str>) -> Result<Value, String> {
 /// 评估 `PreToolUse` Hook 事件载荷并返回 `allow` / `inject` / `deny` JSON 决策。
 pub fn evaluate_pre_tool_hook(raw: &str, cfg: &SecurityConfig) -> Value {
     let mode = cfg.secret_guard_mode.as_str();
-    if mode == "off" || raw.trim().is_empty() {
+    if mode == "off" {
         return json!({ "decision": "allow" });
     }
+    if raw.trim().is_empty() {
+        return if mode == "block" {
+            json!({
+                "decision": "deny",
+                "reason": "[security-guard] PreToolUse 载荷为空，block 模式下拒绝放行"
+            })
+        } else {
+            json!({ "decision": "allow" })
+        };
+    }
     let Ok(ev) = serde_json::from_str::<Value>(raw) else {
-        return json!({ "decision": "allow" });
+        return if mode == "block" {
+            json!({
+                "decision": "deny",
+                "reason": "[security-guard] PreToolUse 载荷 JSON 解析失败，block 模式下拒绝放行"
+            })
+        } else {
+            json!({
+                "decision": "inject",
+                "content": "[security-guard] PreToolUse 载荷 JSON 解析失败，本次写入未完成密钥扫描"
+            })
+        };
     };
     let args = ev.get("args").unwrap_or(&Value::Null);
     let file_label = args
@@ -283,8 +303,19 @@ mod tests {
         )
         .unwrap();
 
+        let blocked_cfg = SecurityConfig {
+            osv_api_url: format!("{}/v1/querybatch", server.uri()),
+            ..Default::default()
+        };
+        let blocked_res = audit_dependencies(dir.path(), &blocked_cfg, true)
+            .await
+            .unwrap();
+        assert_eq!(blocked_res["osv"]["blocked"], json!(true));
+
         let cfg = SecurityConfig {
             osv_api_url: format!("{}/v1/querybatch", server.uri()),
+            allow_custom_osv_url: true,
+            allow_private_networks: true,
             ..Default::default()
         };
         let res = audit_dependencies(dir.path(), &cfg, true).await.unwrap();
@@ -355,6 +386,47 @@ mod tests {
         assert_eq!(
             evaluate_pre_tool_hook(&clean, &block_cfg)["decision"],
             json!("allow")
+        );
+
+        assert_eq!(
+            evaluate_pre_tool_hook("{not-json", &block_cfg)["decision"],
+            json!("deny")
+        );
+        assert_eq!(
+            evaluate_pre_tool_hook("", &block_cfg)["decision"],
+            json!("deny")
+        );
+        assert_eq!(
+            evaluate_pre_tool_hook("{not-json", &warn_cfg)["decision"],
+            json!("inject")
+        );
+    }
+
+    #[tokio::test]
+    async fn blocks_unapproved_or_insecure_osv_api_url() {
+        let custom_unapproved = SecurityConfig {
+            osv_api_url: "https://evil.example/v1/querybatch".to_string(),
+            ..Default::default()
+        };
+        assert!(
+            custom_unapproved
+                .validate_osv_url()
+                .await
+                .unwrap_err()
+                .contains("allow_custom_osv_url")
+        );
+
+        let custom_http = SecurityConfig {
+            osv_api_url: "http://mirror.example/v1/querybatch".to_string(),
+            allow_custom_osv_url: true,
+            ..Default::default()
+        };
+        assert!(
+            custom_http
+                .validate_osv_url()
+                .await
+                .unwrap_err()
+                .contains("https")
         );
     }
 }

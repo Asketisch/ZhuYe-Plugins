@@ -63,7 +63,12 @@ def run_e2e(ctx: E2EContext) -> None:
     with LocalHttpMock(handler) as http:
         def check_forge_ops() -> str:
             with ctx.open_mcp(
-                config_overrides={"github_api_base": http.url, "github_token": gh_tok},
+                config_overrides={
+                    "github_api_base": http.url,
+                    "github_token": gh_tok,
+                    "allow_custom_api_base": True,
+                    "allow_private_networks": True,
+                },
                 secrets=(gh_tok,),
             ) as client:
                 init = client.initialize()

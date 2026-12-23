@@ -18,31 +18,37 @@ use zhuye_memory_distill::ipc::{TurnSettledIpcRequest, send_turn_settled};
 const HOOK_IPC_TIMEOUT: Duration = Duration::from_millis(300);
 
 fn main() {
-    let mut input = String::new();
-    let _ = io::stdin().read_to_string(&mut input);
+    let res = std::panic::catch_unwind(|| {
+        let mut input = String::new();
+        let _ = io::stdin().read_to_string(&mut input);
 
-    let cfg = MemoryDistillConfig::from_env();
-    if cfg.auto_distill_on_turn
-        && !input.trim().is_empty()
-        && let Ok(v) = serde_json::from_str::<Value>(&input)
-        && let Some(req) = parse_turn_settled(&v)
-    {
-        let data_dir = resolve_user_data_dir();
-        match send_turn_settled(&data_dir, &req, HOOK_IPC_TIMEOUT) {
-            Ok(ack) if ack.accepted => {}
-            Ok(ack) => {
-                eprintln!(
-                    "[zhuye-memory-distill-hook] 后台服务未接纳本轮沉淀: {:?}",
-                    ack.reason
-                );
-            }
-            Err(e) => {
-                eprintln!("[zhuye-memory-distill-hook] 投递后台沉淀跳过: {e}");
+        let cfg = MemoryDistillConfig::from_env();
+        if cfg.auto_distill_on_turn
+            && !input.trim().is_empty()
+            && let Ok(v) = serde_json::from_str::<Value>(&input)
+            && let Some(req) = parse_turn_settled(&v)
+        {
+            let data_dir = resolve_user_data_dir();
+            match send_turn_settled(&data_dir, &req, HOOK_IPC_TIMEOUT) {
+                Ok(ack) if ack.accepted => {}
+                Ok(ack) => {
+                    eprintln!(
+                        "[zhuye-memory-distill-hook] 后台服务未接纳本轮沉淀: {:?}",
+                        ack.reason
+                    );
+                }
+                Err(e) => {
+                    eprintln!("[zhuye-memory-distill-hook] 投递后台沉淀跳过: {e}");
+                }
             }
         }
+    });
+    if res.is_err() {
+        eprintln!("[zhuye-memory-distill-hook] internal panic suppressed (fail-open)");
     }
 
-    println!(r#"{{"decision":"allow"}}"#);
+    use std::io::Write;
+    let _ = writeln!(io::stdout(), r#"{{"decision":"allow"}}"#);
     std::process::exit(0);
 }
 

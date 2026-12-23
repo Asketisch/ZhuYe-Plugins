@@ -35,3 +35,8 @@ zhuye plugin enable forge-ops@inline
 | `forge_issue_list` | Yes | Search Issues filtered by state and labels |
 | `forge_ci_runs` | Yes | Query recent GitHub Actions runs or GitLab CI pipelines |
 | `forge_release_notes` | Yes | Generate offline Markdown release notes from Conventional Commits |
+
+## Authentication & Configuration
+
+- `ZhuYe` hosts spawn stdio MCP servers after `env_clear()` and block `.mcp.json` from expanding host secret env vars. Set `github_token` / `gitlab_token` under `[plugins.config.forge-ops]` (or in your own `[mcp_servers.forge-ops].env`). The `GITHUB_TOKEN` / `GH_TOKEN` / `GITLAB_TOKEN` env fallback only applies when running the binary standalone.
+- By default, tokens are sent only to `https://api.github.com` and `https://gitlab.com/api/v4` with redirects disabled. Self-hosted instances require `allow_custom_api_base = true` (HTTPS only; `allow_private_networks = true` is required for private/loopback or plain HTTP test stubs).

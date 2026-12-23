@@ -37,10 +37,13 @@ def run_e2e(ctx: E2EContext) -> None:
         r_warn = hr_warn.run_event("PreToolUse", HookRunner.pre_tool_event("bash", {"command": "git push --force origin main"}, ws), match_text="bash")[0]
         assert r_warn.returncode == 0 and r_warn.decision_json.get("decision") == "inject", r_warn
 
-        # Garbage stdin fail-open allow exit 0
+        # Garbage stdin fails closed: ask in standard, deny in strict
         r_bad = hr.run_event("PreToolUse", "{not json", match_text="bash")[0]
-        assert r_bad.returncode == 0 and r_bad.decision_json == {"decision": "allow"}, r_bad
-        return "blocked destructive bash/secret read, allowed git status, warn injects, garbage exits 0"
+        assert r_bad.returncode == 0 and r_bad.decision_json and r_bad.decision_json.get("decision") == "ask", r_bad
+        hr_strict = ctx.hook_runner(config_overrides={"mode": "strict", "audit_log": True})
+        r_bad_strict = hr_strict.run_event("PreToolUse", "{not json", match_text="bash")[0]
+        assert r_bad_strict.returncode == 0 and r_bad_strict.decision_json and r_bad_strict.decision_json.get("decision") == "deny", r_bad_strict
+        return "blocked destructive bash/secret read, allowed git status, warn injects, malformed JSON asks/denies"
 
     ctx.checks.run("pre_tool_use_hook_matrix", check_hook_decisions)
 

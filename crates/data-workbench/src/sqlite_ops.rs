@@ -44,25 +44,124 @@ pub fn open_readwrite(path: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
-/// 检查 SQL 是否为只读单语句（禁止分号多语句注入与写关键词）。
+/// 检查 SQL 是否为只读单语句（剥离字符串字面量与注释后禁止分号多语句注入，并对 PRAGMA 执行只读白名单校验）。
 pub fn ensure_readonly_sql(sql: &str) -> Result<(), String> {
     let trimmed = strip_leading_sql_comments(sql).trim();
     if trimmed.is_empty() {
         return Err("SQL 语句不能为空".to_string());
     }
+    if has_embedded_statement_separator(trimmed) {
+        return Err("只读查询工具禁止分号多语句；请每次仅执行单条查询".to_string());
+    }
     let upper = trimmed.to_ascii_uppercase();
-    let allowed = upper.starts_with("SELECT")
-        || upper.starts_with("WITH")
-        || upper.starts_with("EXPLAIN")
-        || upper.starts_with("VALUES")
-        || upper.starts_with("PRAGMA");
+    let first_word = upper
+        .split(|c: char| c.is_whitespace() || c == '(' || c == ';')
+        .next()
+        .unwrap_or("");
+    if first_word == "PRAGMA" {
+        let rest = upper["PRAGMA".len()..].trim_start();
+        if rest.contains('=') {
+            return Err("只读查询工具禁止通过 PRAGMA 赋值修改数据库状态".to_string());
+        }
+        let pragma_name = rest
+            .split(|c: char| c.is_whitespace() || c == '(' || c == ';')
+            .next()
+            .unwrap_or("");
+        let pragma_bare = pragma_name.rsplit('.').next().unwrap_or(pragma_name);
+        let safe = matches!(
+            pragma_bare,
+            "TABLE_INFO"
+                | "TABLE_XINFO"
+                | "INDEX_LIST"
+                | "INDEX_INFO"
+                | "INDEX_XINFO"
+                | "FOREIGN_KEY_LIST"
+                | "DATABASE_LIST"
+                | "SCHEMA_VERSION"
+                | "USER_VERSION"
+                | "APPLICATION_ID"
+                | "ENCODING"
+                | "PAGE_SIZE"
+                | "PAGE_COUNT"
+                | "FREELIST_COUNT"
+                | "JOURNAL_MODE"
+                | "QUERY_ONLY"
+                | "COMPILE_OPTIONS"
+                | "COLLATION_LIST"
+                | "FUNCTION_LIST"
+                | "INTEGRITY_CHECK"
+                | "QUICK_CHECK"
+        );
+        if !safe {
+            return Err(format!("只读查询工具不允许执行 PRAGMA `{pragma_bare}`"));
+        }
+        return Ok(());
+    }
+    let allowed = matches!(first_word, "SELECT" | "WITH" | "EXPLAIN" | "VALUES");
     if !allowed {
         return Err(
-            "只读查询工具仅允许 SELECT / WITH / EXPLAIN / VALUES / PRAGMA；写操作请使用 data_sqlite_exec"
+            "只读查询工具仅允许 SELECT / WITH / EXPLAIN / VALUES / 只读 PRAGMA；写操作请使用 data_sqlite_exec"
                 .to_string(),
         );
     }
     Ok(())
+}
+
+/// 检查剥离单/双引号字面量与注释后，末尾前是否还出现 `;` 分隔符。
+fn has_embedded_statement_separator(sql: &str) -> bool {
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    let mut saw_semicolon = false;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\'' | b'"' => {
+                if saw_semicolon {
+                    return true;
+                }
+                let q = bytes[i];
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == q {
+                        if i + 1 < bytes.len() && bytes[i + 1] == q {
+                            i += 2;
+                        } else {
+                            i += 1;
+                            break;
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b'-' if i + 1 < bytes.len() && bytes[i + 1] == b'-' => {
+                i += 2;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+            }
+            b';' => {
+                saw_semicolon = true;
+                i += 1;
+            }
+            b if b.is_ascii_whitespace() => {
+                i += 1;
+            }
+            _ => {
+                if saw_semicolon {
+                    return true;
+                }
+                i += 1;
+            }
+        }
+    }
+    false
 }
 
 fn strip_leading_sql_comments(mut sql: &str) -> &str {
@@ -603,4 +702,21 @@ pub fn profile_tabular(data: &TabularData, top_k: usize) -> Value {
         "columnCount": data.headers.len(),
         "columns": columns,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ensure_readonly_sql_blocks_multi_statement_and_unsafe_pragma() {
+        assert!(ensure_readonly_sql("SELECT 1;").is_ok());
+        assert!(ensure_readonly_sql("SELECT 'a;b'").is_ok());
+        assert!(ensure_readonly_sql("PRAGMA table_info(users)").is_ok());
+        assert!(ensure_readonly_sql("SELECT 1; DROP TABLE users").is_err());
+        assert!(ensure_readonly_sql("PRAGMA writable_schema = ON").is_err());
+        assert!(ensure_readonly_sql("PRAGMA query_only = OFF").is_err());
+        assert!(ensure_readonly_sql("PRAGMA unknown_mutator").is_err());
+        assert!(ensure_readonly_sql("DELETE FROM users").is_err());
+    }
 }

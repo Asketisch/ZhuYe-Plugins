@@ -373,19 +373,21 @@ fn hook_respects_mode_and_diagnostic_cap() {
 
 // ───────────────────────── external tools ─────────────────────────
 
-/// 把测试替身二进制按工具名复制进 `node_modules/.bin`。
+/// 把测试替身二进制按工具名挂进 `node_modules/.bin`。
+/// Unix 下使用 symlink：跨文件系统可用、无 `O_WRONLY` 句柄（彻底杜绝多线程并发 `fork()` 触发的 Linux `ETXTBSY`）。
 fn fake_env(ws: &TempDir, tools: &[ToolId]) -> ToolEnv {
     let bin = ws.path().join("node_modules/.bin");
     std::fs::create_dir_all(&bin).unwrap();
     let exe = env!("CARGO_BIN_EXE_zhuye-lens-faketool");
     for t in tools {
         let dest = bin.join(format!("{}{}", t.id(), std::env::consts::EXE_SUFFIX));
-        std::fs::copy(exe, &dest).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if dest.exists() || dest.symlink_metadata().is_ok() {
+            continue;
         }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(exe, &dest).unwrap();
+        #[cfg(not(unix))]
+        std::fs::copy(exe, &dest).unwrap();
     }
     ToolEnv {
         workspace: ws.path().to_path_buf(),

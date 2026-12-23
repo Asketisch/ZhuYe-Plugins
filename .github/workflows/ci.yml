@@ -41,7 +41,7 @@ jobs:
           import tomllib
           data = tomllib.load(open("plugins/catalog.toml", "rb"))
           print(" ".join(p["dir"] for p in data["plugins"]
-                         if p.get("kind") in ("binary-release", "example")))
+                         if p.get("kind") in ("binary-release", "example", "desktop-tier0", "desktop-wasm")))
           PY
           )"
           echo "releasable plugins: $PLUGINS"
@@ -73,7 +73,7 @@ jobs:
           python3 tests/e2e/check_ignored.py --log .test-results/cargo-test.log --strict
       - name: Build workspace plugin binaries for E2E
         run: cargo build --workspace --bins --locked
-      - name: Run standalone E2E suite for all 36 releasable plugins
+      - name: Run standalone E2E suite for all releasable plugins
         env:
           GATE_STRICT: '1'
         run: |
@@ -99,3 +99,20 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+
+  computer-use-real-check:
+    name: computer-use --features real compile check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: computer-use-real-check
+      - name: Install Linux GUI dev dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev
+      - name: cargo check -p computer-use --features real
+        run: cargo check -p computer-use --features real --locked

@@ -43,5 +43,5 @@ max = 3650
 [user_config.allow_codemod_apply]
 type = "boolean"
 title = "允许 repo_codemod 落盘修改文件"
-description = "默认 false（仅 dry_run 预览 diff）；开启后允许在 dry_run = false 时写回文件并保留 .bak 备份"
+description = "默认 false（仅 dry_run 预览 diff）；开启后允许在 dry_run = false 时写回文件，并将原始备份写入 $ZHUYE_HOME/repo-insights/backups/<YYYYMMDDTHHMMSS>-<uuid8>/"
 default = false

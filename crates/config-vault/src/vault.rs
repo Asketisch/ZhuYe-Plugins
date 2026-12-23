@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
-use zhuye_plugin_mcp::atomic_write_bytes;
+use zhuye_plugin_mcp::{atomic_write_bytes, atomic_write_bytes_private, ensure_private_dir};
 
 use crate::config::VaultConfig;
 
@@ -72,9 +72,10 @@ pub fn create_snapshot(cfg: &VaultConfig, label: &str) -> Result<SnapshotManifes
     } else {
         format!("snap-{ts}-{clean_label}")
     };
-    let snap_dir = cfg.resolved_snapshots_dir().join(&id);
-    std::fs::create_dir_all(&snap_dir)
-        .map_err(|e| format!("创建快照目录 {} 失败: {e}", snap_dir.display()))?;
+    let snapshots_root = cfg.resolved_snapshots_dir();
+    ensure_private_dir(&snapshots_root)?;
+    let snap_dir = snapshots_root.join(&id);
+    ensure_private_dir(&snap_dir)?;
 
     let mut files = BTreeMap::new();
     for rel in TRACKED_CONFIG_FILES {
@@ -86,7 +87,7 @@ pub fn create_snapshot(cfg: &VaultConfig, label: &str) -> Result<SnapshotManifes
         let mut h = Sha256::new();
         h.update(&bytes);
         files.insert((*rel).to_string(), hex::encode(h.finalize()));
-        atomic_write_bytes(&snap_dir.join(rel), &bytes)?;
+        atomic_write_bytes_private(&snap_dir.join(rel), &bytes)?;
     }
 
     let manifest = SnapshotManifest {
@@ -97,7 +98,7 @@ pub fn create_snapshot(cfg: &VaultConfig, label: &str) -> Result<SnapshotManifes
     };
     let mbytes =
         serde_json::to_vec_pretty(&manifest).map_err(|e| format!("序列化 manifest 失败: {e}"))?;
-    atomic_write_bytes(&snap_dir.join("manifest.json"), &mbytes)?;
+    atomic_write_bytes_private(&snap_dir.join("manifest.json"), &mbytes)?;
     Ok(manifest)
 }
 
@@ -203,7 +204,7 @@ pub fn restore_snapshot(cfg: &VaultConfig, snap_id: &str) -> Result<Value, Strin
         let src = snap_dir.join(rel);
         if src.is_file() {
             let bytes = std::fs::read(&src).map_err(|e| format!("读取快照文件失败: {e}"))?;
-            atomic_write_bytes(&home.join(rel), &bytes)?;
+            atomic_write_bytes_private(&home.join(rel), &bytes)?;
             restored.push((*rel).to_string());
         }
     }
@@ -287,6 +288,39 @@ pub fn run_doctor(cfg: &VaultConfig) -> Value {
         }
     }
 
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let snap_root = cfg.resolved_snapshots_dir();
+        if snap_root.is_dir() {
+            if let Ok(meta) = std::fs::metadata(&snap_root)
+                && meta.permissions().mode() & 0o077 != 0
+            {
+                issues.push(json!({
+                    "severity": "warn",
+                    "file": snap_root.display().to_string(),
+                    "issue": format!("快照根目录权限过宽 ({:o})，建议收紧为 0700（快照含配置原文）", meta.permissions().mode() & 0o777),
+                }));
+            }
+            for entry in WalkDir::new(&snap_root)
+                .min_depth(1)
+                .max_depth(2)
+                .into_iter()
+                .filter_map(Result::ok)
+            {
+                let Ok(meta) = entry.metadata() else { continue };
+                let mode = meta.permissions().mode() & 0o777;
+                if (meta.is_dir() && mode & 0o077 != 0) || (meta.is_file() && mode & 0o077 != 0) {
+                    issues.push(json!({
+                        "severity": "warn",
+                        "file": entry.path().display().to_string(),
+                        "issue": format!("快照条目权限过宽 ({mode:o})，建议目录 0700 / 文件 0600（快照含配置原文）"),
+                    }));
+                }
+            }
+        }
+    }
+
     // 检查损坏软链与顶层目录磁盘占用
     let mut broken_symlinks = Vec::new();
     let mut dir_sizes: BTreeMap<String, u64> = BTreeMap::new();
@@ -356,4 +390,52 @@ pub fn optional_path(raw: Option<&str>) -> Option<PathBuf> {
     raw.map(str::trim)
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn create_snapshot_enforces_private_modes() {
+        let home = tempfile::TempDir::new().unwrap();
+        let snap_root = tempfile::TempDir::new().unwrap();
+        std::fs::write(home.path().join("config.toml"), "api_key = \"sk-test\"\n").unwrap();
+        let cfg = VaultConfig {
+            target_home: home.path().display().to_string(),
+            snapshots_dir: snap_root.path().display().to_string(),
+            allow_restore: false,
+        };
+        let manifest = create_snapshot(&cfg, "perm-check").unwrap();
+        let dir = snap_root.path().join(&manifest.id);
+        assert_eq!(
+            std::fs::metadata(snap_root.path())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        assert_eq!(
+            std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            std::fs::metadata(dir.join("config.toml"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        assert_eq!(
+            std::fs::metadata(dir.join("manifest.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
 }

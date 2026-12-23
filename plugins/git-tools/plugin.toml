@@ -10,6 +10,7 @@
 name = "git-tools"
 version = "0.1.0"
 description = "git 工作流:分支/PR/diff 统计探测(gh CLI)、checkpoint 快照(可 rewind)、Stop 自动 checkpoint"
+license = "Apache-2.0"
 keywords = ["git", "checkpoint", "pr"]
 commands = "./commands"
 mcp_servers = "./.mcp.json"

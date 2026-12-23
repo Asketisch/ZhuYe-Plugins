@@ -12,5 +12,6 @@
 name = "goal-queue"
 version = "0.1.0"
 description = "FIFO 队列模式(queue)与目标/队列引导命令：把任务排成 FIFO 队列串行执行（常规 goal 循环由默认开启的 goal-mode 提供）"
+license = "Apache-2.0"
 keywords = ["goal", "queue", "orchestration"]
 commands = "./commands"

@@ -14,23 +14,30 @@ const CHUNK_OVERLAP: usize = 8;
 /// 单次归档或索引允许的最大原始字节数（16 MiB）。
 const MAX_ARCHIVE_BYTES: usize = 16 * 1024 * 1024;
 
+/// SQLite 忙等待超时（毫秒），必须严格小于 `plugins/output-compactor/hooks/hooks.json` 的 `timeout`（5s）。
+pub const SQLITE_BUSY_TIMEOUT_MS: u64 = 2500;
+
 /// 封装 SQLite FTS5 索引库。
 pub struct ContextStore {
     conn: Connection,
 }
 
 impl ContextStore {
-    /// 打开或创建数据库并初始化表结构（开启 WAL 与 5s 忙等待）。
+    /// 打开或创建数据库并初始化表结构（开启 WAL、2.5s 忙等待与私密权限）。
     pub fn open(path: &Path) -> Result<Self, String> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("创建索引目录 {} 失败: {e}", parent.display()))?;
+            zhuye_plugin_mcp::ensure_private_dir(parent)?;
         }
         let conn = Connection::open(path)
             .map_err(|e| format!("打开 FTS5 数据库 {} 失败: {e}", path.display()))?;
-        let _ = conn.busy_timeout(Duration::from_millis(5000));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
+        let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
         let _ = conn.pragma_update(None, "journal_mode", "WAL");
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS docs (
@@ -429,4 +436,41 @@ pub fn sanitize_fts_query(raw: &str) -> String {
         terms.push(format!("\"{cleaned}\""));
     }
     terms.join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sqlite_busy_timeout_stays_below_hooks_json_timeout() {
+        let raw = include_str!("../../../plugins/output-compactor/hooks/hooks.json");
+        let parsed: Value = serde_json::from_str(raw).unwrap();
+        let timeout_secs = parsed["hooks"]["PostToolUse"][0]["hooks"][0]["timeout"]
+            .as_u64()
+            .expect("PostToolUse timeout");
+        assert!(
+            SQLITE_BUSY_TIMEOUT_MS < timeout_secs * 1000,
+            "SQLITE_BUSY_TIMEOUT_MS={SQLITE_BUSY_TIMEOUT_MS} must be < {}ms",
+            timeout_secs * 1000
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn store_dir_and_db_use_private_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::TempDir::new().unwrap();
+        let db_dir = dir.path().join("oc");
+        let db_path = db_dir.join("index.db");
+        let _store = ContextStore::open(&db_path).unwrap();
+        assert_eq!(
+            std::fs::metadata(&db_dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            std::fs::metadata(&db_path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
 }

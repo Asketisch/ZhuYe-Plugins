@@ -11,6 +11,7 @@
 name = "computer-use"
 version = "0.1.0"
 description = "Computer Use:截屏 / 鼠标点击 / 键盘输入 / 滚轮(xcap + enigo;缺权限或 headless 时优雅降级)"
+license = "Apache-2.0"
 keywords = ["computer-use", "screenshot", "automation"]
 commands = "./commands"
 mcp_servers = "./.mcp.json"

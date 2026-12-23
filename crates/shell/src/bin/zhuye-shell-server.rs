@@ -354,14 +354,32 @@ async fn dispatch_tool(
     .await;
     match result {
         Ok(text) => json!({
-            "content": [{"type": "text", "text": text}],
+            "content": [{"type": "text", "text": truncate_mcp_output(text)}],
             "isError": false,
         }),
         Err(err) => json!({
-            "content": [{"type": "text", "text": err}],
+            "content": [{"type": "text", "text": truncate_mcp_output(err)}],
             "isError": true,
         }),
     }
+}
+
+const MAX_OUTPUT_BYTES: usize = 128 * 1024;
+
+fn truncate_mcp_output(text: String) -> String {
+    if text.len() <= MAX_OUTPUT_BYTES {
+        return text;
+    }
+    let mut end = MAX_OUTPUT_BYTES;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let total = text.len();
+    let mut out = text[..end].to_string();
+    out.push_str(&format!(
+        "\n\n…[输出已截断：原始 {total} 字节，已保留前 {end} 字节（上限 {MAX_OUTPUT_BYTES} 字节）]"
+    ));
+    out
 }
 
 fn str_arg(args: &Value, key: &str) -> Result<String, String> {

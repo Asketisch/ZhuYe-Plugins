@@ -83,6 +83,14 @@ impl SidecarState {
         *self.inner.outbound.write() = None;
     }
 
+    /// 断链停机时立即唤醒并失败全部在途反向请求，避免调用方卡死至 60s 超时。
+    pub async fn fail_pending_reverse(&self, reason: &str) {
+        let pending = std::mem::take(&mut *self.inner.pending_rev.lock().await);
+        for (_, waiter) in pending {
+            let _ = waiter.send(Err(reason.to_string()));
+        }
+    }
+
     pub fn update_config(&self, config: RemoteConfig, accel: DownloadAccelSnapshot) {
         *self.inner.config.write() = config;
         *self.inner.download_accel.write() = accel;
@@ -151,6 +159,8 @@ impl SidecarState {
             self.inner.pending_rev.lock().await.remove(&rev_id);
             return Err("写入宿主 IPC 通道失败（通道已关闭）".to_string());
         }
+        // 在等待响应前立刻释放出站 sender 克隆，防止断链后在途请求拖住 write_task.await。
+        drop(tx);
         tokio::time::timeout(std::time::Duration::from_secs(60), res_rx)
             .await
             .map_err(|_| "等待宿主反向响应超时".to_string())?

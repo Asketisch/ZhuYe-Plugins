@@ -214,13 +214,31 @@ async fn run_meta_search(
     })
 }
 
+const ALLOWED_SEARCH_HOSTS: &[&str] = &[
+    "hn.algolia.com",
+    "html.duckduckgo.com",
+    "www.bing.com",
+    "api.stackexchange.com",
+    "en.wikipedia.org",
+    "zh.wikipedia.org",
+];
+
 fn build_client(cfg: &FreeSearchConfig) -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent(BROWSER_UA)
         .timeout(Duration::from_secs(cfg.timeout_secs))
-        .redirect(Policy::limited(3))
+        .redirect(Policy::none())
         .build()
         .unwrap_or_default()
+}
+
+fn is_allowed_redirect_url(url: &reqwest::Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str().is_some_and(|h| {
+            ALLOWED_SEARCH_HOSTS
+                .iter()
+                .any(|allowed| h.eq_ignore_ascii_case(allowed))
+        })
 }
 
 async fn fetch_and_parse_text<F>(
@@ -231,7 +249,36 @@ async fn fetch_and_parse_text<F>(
 where
     F: FnOnce(&str) -> Vec<SearchHit>,
 {
-    let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
+    let mut current = reqwest::Url::parse(url).map_err(|e| format!("无效搜索 URL: {e}"))?;
+    let resp = {
+        let mut hops = 0usize;
+        loop {
+            if !is_allowed_redirect_url(&current) {
+                return Err(format!("安全限制：拒绝访问非白名单搜索地址 `{current}`"));
+            }
+            let r = client
+                .get(current.clone())
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if r.status().is_redirection()
+                && let Some(loc_raw) = r.headers().get(reqwest::header::LOCATION)
+            {
+                if hops >= 3 {
+                    return Err("重定向次数超过上限（3）".to_string());
+                }
+                let loc = loc_raw
+                    .to_str()
+                    .map_err(|_| "重定向 Location 非法 UTF-8".to_string())?;
+                current = current
+                    .join(loc)
+                    .map_err(|e| format!("无效重定向 Location `{loc}`: {e}"))?;
+                hops += 1;
+                continue;
+            }
+            break r;
+        }
+    };
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status()));
     }
@@ -330,5 +377,21 @@ mod tests {
         let fused = fuse_results_rrf(all, 5);
         assert_eq!(fused.len(), 1);
         assert_eq!(fused[0].engines.len(), 2);
+    }
+
+    #[test]
+    fn redirect_allowlist_rejects_non_https_and_foreign_hosts() {
+        assert!(is_allowed_redirect_url(
+            &reqwest::Url::parse("https://html.duckduckgo.com/html/").unwrap()
+        ));
+        assert!(!is_allowed_redirect_url(
+            &reqwest::Url::parse("http://html.duckduckgo.com/html/").unwrap()
+        ));
+        assert!(!is_allowed_redirect_url(
+            &reqwest::Url::parse("http://127.0.0.1:8080/").unwrap()
+        ));
+        assert!(!is_allowed_redirect_url(
+            &reqwest::Url::parse("https://evil.example/").unwrap()
+        ));
     }
 }

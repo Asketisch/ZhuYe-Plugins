@@ -21,7 +21,7 @@ entries = [
 type = "string"
 title = "默认排除 Glob（逗号分隔）"
 description = "忽略构建产物、锁文件与压缩资源"
-default = "target/**,node_modules/**,.git/**,dist/**,build/**,.venv/**,__pycache__/**,*.lock,*.min.js,*.min.css"
+default = "target/**,node_modules/**,.git/**,dist/**,build/**,.venv/**,__pycache__/**,*.lock,*.min.js,*.min.css,.env,.env.*,*.pem,*.key"
 
 [user_config.max_file_kb]
 type = "number"

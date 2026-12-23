@@ -19,7 +19,7 @@ pub struct RepoPackConfig {
 impl Default for RepoPackConfig {
     fn default() -> Self {
         Self {
-            exclude_globs: "target/**,node_modules/**,.git/**,dist/**,build/**,.venv/**,__pycache__/**,*.lock,*.min.js,*.min.css".to_string(),
+            exclude_globs: "target/**,node_modules/**,.git/**,dist/**,build/**,.venv/**,__pycache__/**,*.lock,*.min.js,*.min.css,.env,.env.*,*.pem,*.key".to_string(),
             max_file_kb: 256,
             mask_secrets: true,
             allow_write: true,

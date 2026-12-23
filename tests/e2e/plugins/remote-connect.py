@@ -99,11 +99,15 @@ def run_e2e(ctx: E2EContext) -> None:
             )
             try:
                 ipc.accept(timeout=8.0)
+                auth_msg = ipc.recv(timeout=8.0)
+                assert auth_msg.get("kind") == "client_auth" and auth_msg.get("token") == ipc_token, (
+                    f"expected client_auth with token, got {auth_msg}"
+                )
                 ipc.send(
                     {
                         "kind": "hello",
                         "token": ipc_token,
-                        "protocol_version": 1,
+                        "protocol_version": 2,
                         "submodule_version": "0.1.0-e2e",
                         "zhuye_home": str(ctx.sandbox.zhuye_home),
                         "is_isolated": True,
@@ -114,6 +118,7 @@ def run_e2e(ctx: E2EContext) -> None:
                             "auto_connect": False,
                             "share_workspaces": True,
                             "auto_start_daemon": False,
+                            "enable_mobile_web": True,
                             "trust_mode": "token-only",
                             "allow_remote_write": False,
                             "local_cli_pin_submodule": True,
@@ -135,7 +140,7 @@ def run_e2e(ctx: E2EContext) -> None:
                     raise AssertionError(f"timed out waiting for {expected_kind}")
 
                 ready = recv_skip_push("ready", timeout=8.0)
-                assert ready.get("protocol_version") == 1, ready
+                assert ready.get("protocol_version") == 2, ready
 
                 # Start HTTP status server on ephemeral port 0
                 ipc.send(
@@ -199,11 +204,160 @@ def run_e2e(ctx: E2EContext) -> None:
                 t.join(timeout=5.0)
                 assert result_box.get("code") == 200, result_box
                 assert result_box["body"]["status"] == "ok", result_box["body"]
+                assert result_box["body"]["mobile_web_enabled"] is True, result_box["body"]
+
+                # Probe mobile web shell HTML security headers (no inline <script>/<style>) & all split assets
+                mob_root = f"http://127.0.0.1:{status_port}/mobile"
+                with urllib.request.urlopen(mob_root, timeout=5) as r:
+                    html = r.read().decode("utf-8")
+                    assert r.status == 200
+                    assert "default-src 'self'" in (r.headers.get("Content-Security-Policy") or "")
+                    assert r.headers.get("X-Content-Type-Options") == "nosniff"
+                    assert "<script>" not in html and "<style>" not in html
+                    assert "/mobile/style.css" not in html
+
+                for asset_path, want_ct in [
+                    ("/mobile/tokens.css", "text/css"),
+                    ("/mobile/layout.css", "text/css"),
+                    ("/mobile/markdown.css", "text/css"),
+                    ("/mobile/views.css", "text/css"),
+                    ("/mobile/app.js", "application/javascript"),
+                    ("/mobile/app_workspace.js", "application/javascript"),
+                    ("/mobile/chat_items.js", "application/javascript"),
+                    ("/mobile/highlight.js", "application/javascript"),
+                    ("/mobile/icons.js", "application/javascript"),
+                    ("/mobile/markdown.js", "application/javascript"),
+                    ("/mobile/modals.js", "application/javascript"),
+                    ("/mobile/terminal.js", "application/javascript"),
+                ]:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{status_port}{asset_path}", timeout=3) as r:
+                        assert r.status == 200, (asset_path, r.status)
+                        assert want_ct in (r.headers.get("Content-Type") or ""), (asset_path, r.headers.get("Content-Type"))
+
+                # Unauthenticated /mobile/api/live-sessions -> 401
+                try:
+                    urllib.request.urlopen(f"http://127.0.0.1:{status_port}/mobile/api/live-sessions", timeout=3)
+                    raise AssertionError("unauthenticated /mobile/api/live-sessions should return 401")
+                except urllib.error.HTTPError as e:
+                    assert e.code == 401, f"expected 401, got {e.code}"
+
+                # Cross-origin POST /mobile/api/auth -> 403 CSRF block
+                bad_auth = urllib.request.Request(
+                    f"http://127.0.0.1:{status_port}/mobile/api/auth",
+                    data=json.dumps({"token": http_token}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+                    method="POST",
+                )
+                try:
+                    urllib.request.urlopen(bad_auth, timeout=3)
+                    raise AssertionError("cross-origin /mobile/api/auth must return 403")
+                except urllib.error.HTTPError as e:
+                    assert e.code == 403, f"expected 403, got {e.code}"
+
+                # Same-origin token exchange -> Set-Cookie HttpOnly; SameSite=Strict
+                ok_auth = urllib.request.Request(
+                    f"http://127.0.0.1:{status_port}/mobile/api/auth",
+                    data=json.dumps({"token": http_token}).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Origin": f"http://127.0.0.1:{status_port}",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(ok_auth, timeout=5) as r:
+                    set_cookie = r.headers.get("Set-Cookie") or ""
+                    assert "zhuye_mobile_auth=" in set_cookie and "HttpOnly" in set_cookie and "SameSite=Strict" in set_cookie
+                cookie_pair = set_cookie.split(";", 1)[0]
+
+                # Authenticated /mobile/api/live-sessions via cookie + reverse RPC
+                live_box: dict = {}
+
+                def do_live() -> None:
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{status_port}/mobile/api/live-sessions",
+                        headers={"Cookie": cookie_pair},
+                    )
+                    with urllib.request.urlopen(req, timeout=5) as r:
+                        live_box["code"] = r.status
+                        live_box["body"] = json.loads(r.read().decode("utf-8"))
+
+                tl = threading.Thread(target=do_live, daemon=True)
+                tl.start()
+                rev_live = recv_skip_push("reverse_request", timeout=5.0)
+                assert rev_live["req"]["op"] == "list_live_sessions", rev_live
+                ipc.send(
+                    {
+                        "kind": "reverse_response",
+                        "rev_id": rev_live["rev_id"],
+                        "result": {
+                            "Ok": {
+                                "res": "live_sessions",
+                                "payload": [
+                                    {
+                                        "sessionId": "sess-live-e2e",
+                                        "title": "E2E Live",
+                                        "workspace": str(ctx.sandbox.workspace),
+                                        "model": "e2e-model",
+                                        "slot": "foreground",
+                                        "running": True,
+                                        "pendingCount": 0,
+                                        "readonly": False,
+                                    }
+                                ],
+                            }
+                        },
+                    }
+                )
+                tl.join(timeout=5.0)
+                assert live_box.get("code") == 200, live_box
+                assert live_box["body"][0]["sessionId"] == "sess-live-e2e", live_box
+
+                # QR SVG endpoint works with cookie
+                qr_req = urllib.request.Request(
+                    f"http://127.0.0.1:{status_port}/mobile/api/qr.svg?url=http%3A%2F%2F100.64.0.10%3A4732%2Fmobile",
+                    headers={"Cookie": cookie_pair},
+                )
+                with urllib.request.urlopen(qr_req, timeout=5) as r:
+                    svg = r.read().decode("utf-8")
+                    assert r.status == 200 and "image/svg+xml" in (r.headers.get("Content-Type") or "") and "<svg " in svg
+
+                # Hot-disable enable_mobile_web -> /mobile returns 404 while /status remains 200
+                ipc.send(
+                    {
+                        "kind": "update_config",
+                        "config": {
+                            "host": "",
+                            "port": status_port,
+                            "auth_token": http_token,
+                            "auto_connect": True,
+                            "share_workspaces": True,
+                            "auto_start_daemon": True,
+                            "enable_mobile_web": False,
+                            "trust_mode": "token-only",
+                            "allow_remote_write": False,
+                            "local_cli_pin_submodule": True,
+                            "manual_peers": "",
+                        },
+                        "download_accel": {"mode": "gh_proxy"},
+                    }
+                )
+                import time as _time
+
+                disabled_ok = False
+                for _ in range(30):
+                    try:
+                        urllib.request.urlopen(mob_root, timeout=2)
+                    except urllib.error.HTTPError as e:
+                        if e.code == 404:
+                            disabled_ok = True
+                            break
+                    _time.sleep(0.1)
+                assert disabled_ok, "expected /mobile to return 404 after enable_mobile_web=false"
 
                 ipc.send({"kind": "shutdown"})
                 rc = proc.wait(timeout=5.0)
                 assert rc == 0, f"sidecar shutdown rc={rc}"
-                return f"IPC handshake + status_server port={status_port} 401/200 reverse RPC + clean shutdown"
+                return f"IPC v2 + status port={status_port} + mobile PWA/CSP/Cookie/CSRF/QR/toggle ok"
             finally:
                 if proc.poll() is None:
                     kill_process_tree(proc)

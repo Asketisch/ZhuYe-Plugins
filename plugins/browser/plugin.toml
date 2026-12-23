@@ -11,5 +11,6 @@
 name = "browser"
 version = "0.2.0"
 description = "Browser: 浏览器控制接口插件（DevToolsActivePort 发现契约 + 外部 MCP / 桌面端 CEF 扩展接入面）"
+license = "Apache-2.0"
 keywords = ["browser", "cdp", "interface", "cef"]
 mcp_servers = "./.mcp.json"

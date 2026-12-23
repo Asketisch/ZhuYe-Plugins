@@ -2,7 +2,7 @@
 //!
 //! 相比脆弱的整串子串/正则匹配，本模块：
 //! 1. 按引号与转义感知的方式拆分 `&&` / `||` / `;` / `|` / `&` / 换行；
-//! 2. 提取 `$(...)` 与反引号命令替换并递归解析（深度上限 4）；
+//! 2. 提取 `$(...)` 与反引号命令替换并递归解析（深度上限 8，超限标记 `obfuscated`）；
 //! 3. 剥离前缀环境变量赋值与包装器（`sudo`、`env`、`command`、`nohup`、`nice`、`timeout`、`xargs`）；
 //! 4. 递归解包 `sh -c` / `bash -c` / `zsh -c` / `dash -c` / `cmd /c` / `powershell -Command`。
 
@@ -28,10 +28,20 @@ pub fn parse_shell_commands(input: &str) -> Vec<ParsedCommand> {
     out
 }
 
-const MAX_PARSE_DEPTH: usize = 4;
+const MAX_PARSE_DEPTH: usize = 8;
 
 fn collect_commands(input: &str, wrappers: &[String], depth: usize, out: &mut Vec<ParsedCommand>) {
-    if depth > MAX_PARSE_DEPTH || input.trim().is_empty() {
+    if input.trim().is_empty() {
+        return;
+    }
+    if depth > MAX_PARSE_DEPTH {
+        out.push(ParsedCommand {
+            argv: vec!["<truncated>".to_string()],
+            raw: input.trim().chars().take(120).collect(),
+            wrappers: wrappers.to_vec(),
+            depth,
+            obfuscated: true,
+        });
         return;
     }
     // 1. 提取命令替换 $(...) 与反引号 `...`

@@ -14,6 +14,7 @@
 | `src/types_tailscale.rs` | Tailscale 状态、身份、网格发现、端点与共享策略配置 DTO |
 | `src/types_ssh.rs` | SSH 主机、指纹检查、建连阶段、目录浏览与 PTY 事件 DTO |
 | `src/protocol.rs` | `HostToRemoteMsg` / `RemoteToHostMsg` 双向请求、反向委派与异步推送协议 |
+| `src/qr.rs` · `src/qr_layout.rs` | 零依赖纯 Rust QR Code 编码器（Byte 模式 / EC-M / V1..=10）与矩阵排布/掩码/评分内部子模块 |
 | `src/lib.rs` | 根模块与统一导出 |
 
 ## 约束

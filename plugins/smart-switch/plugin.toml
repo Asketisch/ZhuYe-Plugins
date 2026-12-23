@@ -17,4 +17,5 @@
 name = "smart-switch"
 version = "0.1.0"
 description = "智能切换编排器（门控型默认开）：对声明 check_via 的凭据周期轮询余额/套餐 API，耗尽提前冷却、充值恢复解除，组级耗尽广播 Routing{group_drained}"
+license = "Apache-2.0"
 keywords = ["routing", "quota", "cooldown", "smart-switch"]

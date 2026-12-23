@@ -87,7 +87,7 @@ pub async fn audit_dependencies(
         .collect();
 
     let osv_result = if online_osv && cfg.enable_online_osv {
-        query_osv_batch(&deps, &cfg.osv_api_url).await
+        query_osv_batch(&deps, cfg).await
     } else {
         json!({ "enabled": false, "vulnerabilities": [] })
     };
@@ -213,11 +213,22 @@ fn parse_go_mod(path: &Path) -> Result<Vec<DepRecord>, String> {
     Ok(out)
 }
 
-async fn query_osv_batch(deps: &[DepRecord], osv_url: &str) -> Value {
-    let client = match reqwest::Client::builder()
+async fn query_osv_batch(deps: &[DepRecord], cfg: &SecurityConfig) -> Value {
+    let (osv_url, pinned_addrs) = match cfg.validate_osv_url().await {
+        Ok(res) => res,
+        Err(err) => {
+            return json!({ "enabled": true, "blocked": true, "error": err, "vulnerabilities": [] });
+        }
+    };
+    let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
-        .build()
+        .redirect(reqwest::redirect::Policy::none());
+    if !pinned_addrs.is_empty()
+        && let Some(domain) = osv_url.host_str()
     {
+        builder = builder.resolve_to_addrs(domain, &pinned_addrs);
+    }
+    let client = match builder.build() {
         Ok(c) => c,
         Err(e) => return json!({ "enabled": true, "error": e.to_string(), "vulnerabilities": [] }),
     };
@@ -249,6 +260,15 @@ async fn query_osv_batch(deps: &[DepRecord], osv_url: &str) -> Value {
             });
         }
     };
+
+    if resp.status().is_redirection() {
+        return json!({
+            "enabled": true,
+            "blocked": true,
+            "error": format!("安全限制：OSV 服务返回重定向 HTTP {}，已拒绝跟随", resp.status()),
+            "vulnerabilities": []
+        });
+    }
 
     if !resp.status().is_success() {
         return json!({

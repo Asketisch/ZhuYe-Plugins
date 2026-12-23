@@ -21,28 +21,40 @@ entries = [
 [user_config.github_token]
 type = "string"
 title = "GitHub Personal Access Token"
-description = "访问私有仓库或提高 API 配额；留空时自动读取环境中的 GITHUB_TOKEN / GH_TOKEN"
+description = "访问私有仓库或提高 API 配额；ZhuYe 宿主托管 MCP 默认清理环境变量，请在插件配置中填写（仅独立运行二进制时回退读取 GITHUB_TOKEN / GH_TOKEN）"
 default = ""
 sensitive = true
 
 [user_config.gitlab_token]
 type = "string"
 title = "GitLab Private Token"
-description = "访问私有 GitLab 仓库；留空时自动读取环境中的 GITLAB_TOKEN"
+description = "访问私有 GitLab 仓库；ZhuYe 宿主托管 MCP 默认清理环境变量，请在插件配置中填写（仅独立运行二进制时回退读取 GITLAB_TOKEN）"
 default = ""
 sensitive = true
 
 [user_config.github_api_base]
 type = "string"
 title = "GitHub API Base URL"
-description = "GitHub Enterprise 可改为企业 API 地址"
+description = "GitHub Enterprise 可改为企业 HTTPS API 地址（需同时开启 allow_custom_api_base = true）"
 default = "https://api.github.com"
 
 [user_config.gitlab_api_base]
 type = "string"
 title = "GitLab API v4 Base URL"
-description = "自建 GitLab 可改为私有实例 `/api/v4` 地址"
+description = "自建 GitLab 可改为私有实例 HTTPS `/api/v4` 地址（需同时开启 allow_custom_api_base = true）"
 default = "https://gitlab.com/api/v4"
+
+[user_config.allow_custom_api_base]
+type = "boolean"
+title = "允许自定义 API 基址"
+description = "默认关闭，仅向官方 github/gitlab API 发送令牌；自建实例请显式开启"
+default = false
+
+[user_config.allow_private_networks]
+type = "boolean"
+title = "允许私网/本地 API（及测试 HTTP）"
+description = "默认关闭；仅内网自建实例或本地测试桩需要开启"
+default = false
 
 [user_config.timeout_ms]
 type = "number"

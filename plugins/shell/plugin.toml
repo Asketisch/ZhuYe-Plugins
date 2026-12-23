@@ -9,6 +9,7 @@
 name = "shell"
 version = "0.1.0"
 description = "常驻 shell 会话池:后台启动进程、增量读输出、写 stdin、kill。适合 REPL / dev server / watch;一次性命令用内置 bash"
+license = "Apache-2.0"
 keywords = ["shell", "terminal", "long-running"]
 commands = "./commands"
 mcp_servers = "./.mcp.json"

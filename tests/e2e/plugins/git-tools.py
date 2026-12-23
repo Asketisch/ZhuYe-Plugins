@@ -48,7 +48,15 @@ def _run_git_e2e(ctx: E2EContext, repo: Path, non_repo: Path) -> None:
             assert "branch:" in summary, summary
 
             clean_cp = client.call_text("git_checkpoint_create", {"cwd": str(repo), "label": "clean"})
-            assert "no-changes" in clean_cp, clean_cp
+            if "no-changes" not in clean_cp:
+                log_stat = subprocess.run(
+                    ["git", "log", "-n", "2", "--stat", "--name-status"],
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ).stdout
+                raise AssertionError(f"{clean_cp}\n--- log ---\n{log_stat}")
 
             (repo / "a.txt").write_text("v2\n", encoding="utf-8")
             dirty_cp = client.call_text("git_checkpoint_create", {"cwd": str(repo), "label": "e2e-snap"})

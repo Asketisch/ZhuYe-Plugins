@@ -34,4 +34,4 @@ zhuye plugin enable repo-insights@inline
 | `repo_hotspots` | Yes | Combine Git churn frequency with line count to rank maintenance hotspots |
 | `repo_tech_debt` | Yes | Scan `TODO/FIXME/HACK/XXX/SAFETY` markers and oversized files above budget |
 | `repo_diff_risk` | Yes | Score workspace/branch diff risk domains and test companion coverage |
-| `repo_codemod` | No | Regex batch refactoring; defaults to `dry_run = true` preview and writes `.bak` backups |
+| `repo_codemod` | No | Regex batch refactoring; defaults to `dry_run = true` preview and writes backups to `$ZHUYE_HOME/repo-insights/backups/<YYYYMMDDTHHMMSS>-<uuid8>/` |

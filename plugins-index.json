@@ -1534,7 +1534,7 @@
     {
       "dir": "remote-connect",
       "name": "remote-connect",
-      "version": "0.1.2",
+      "version": "0.1.4",
       "kind": "binary-release",
       "hosts": [
         "desktop"
@@ -1543,7 +1543,7 @@
       "short_en": "Desktop-only: Tailscale P2P shared workspaces & SSH remote host Sidecar",
       "summary_zh": "远程连接扩展：提供 Tailscale P2P 同账号工作区/会话协同共享与 SSH 远端主机接入独立 Sidecar 进程（仅 ZhuYe-Desktop 使用）",
       "summary_en": "Remote connect extension: standalone Sidecar for Tailscale P2P workspace sharing & SSH remote hosts (ZhuYe-Desktop only)",
-      "release_tag": "remote-connect-v0.1.2",
+      "release_tag": "remote-connect-v0.1.4",
       "targets": [
         "aarch64-apple-darwin",
         "x86_64-apple-darwin",
@@ -1558,14 +1558,14 @@
         "zhuye-remote-host"
       ],
       "assets": [
-        "zhuye-plugin-remote-connect-0.1.2-aarch64-apple-darwin.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.2-x86_64-apple-darwin.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.2-x86_64-unknown-linux-gnu.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.2-aarch64-unknown-linux-gnu.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.2-x86_64-pc-windows-msvc.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.2-x86_64-pc-windows-msvc.zip",
-        "zhuye-plugin-remote-connect-0.1.2-aarch64-pc-windows-msvc.tar.gz",
-        "zhuye-plugin-remote-connect-0.1.2-aarch64-pc-windows-msvc.zip"
+        "zhuye-plugin-remote-connect-0.1.4-aarch64-apple-darwin.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-x86_64-apple-darwin.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-x86_64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-aarch64-unknown-linux-gnu.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-x86_64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-x86_64-pc-windows-msvc.zip",
+        "zhuye-plugin-remote-connect-0.1.4-aarch64-pc-windows-msvc.tar.gz",
+        "zhuye-plugin-remote-connect-0.1.4-aarch64-pc-windows-msvc.zip"
       ]
     },
     {
@@ -1759,7 +1759,7 @@
       "summary_zh": "FIFO 队列模式：启用后注册 `queue` 工具并启动队列 driver（**门控型，默认关**；常规自验证目标循环已由默认开启的 `goal-mode` 内置插件提供）",
       "summary_en": "FIFO queue mode: enabling registers the `queue` tool and starts the queue driver (**gated, off by default**; standard self-verified goal loop lives in the default-ON `goal-mode` plugin)",
       "default_enabled": false,
-      "upstream_source": "crates/orchestration/goal"
+      "upstream_source": "crates/orchestration/goal, crates/integrations/stream/src/queue.rs, crates/runtime/session/src/extensions.rs"
     },
     {
       "dir": "verify-hooks",
@@ -1786,10 +1786,10 @@
         "cli",
         "desktop"
       ],
-      "short_zh": "LSP 集成粗粒度开关与文档（由 `[lsp_servers]` 配置驱动激活）",
-      "short_en": "Coarse switch and docs for LSP integration (`[lsp_servers]` driven)",
-      "summary_zh": "LSP 集成的**粗粒度开关**与文档载体：激活始终由 `[lsp_servers]` 配置驱动；disable 即整体关闭。**门控型**",
-      "summary_en": "**Coarse switch** and docs for the LSP integration: activation is always driven by `[lsp_servers]` config; disable turns it fully off. **Gated**",
+      "short_zh": "LSP 集成粗粒度开关与文档（配置 `[lsp_servers]` 时启用，无配置空转）",
+      "short_en": "Coarse switch and docs for LSP integration (active when `[lsp_servers]` is configured)",
+      "summary_zh": "LSP 集成的**粗粒度开关**与文档载体：存在 `[lsp_servers]` 配置时即启用（无配置则空转）；`disable` 整体关闭。**门控型**",
+      "summary_en": "**Coarse switch** and docs for the LSP integration: active whenever `[lsp_servers]` is configured (no-op otherwise); `disable` turns it fully off. **Gated**",
       "default_enabled": false,
       "upstream_source": "crates/integrations/lsp"
     },

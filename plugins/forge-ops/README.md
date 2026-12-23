@@ -35,3 +35,8 @@ zhuye plugin enable forge-ops@inline
 | `forge_issue_list` | 是 | 按状态与标签过滤 GitHub / GitLab Issues |
 | `forge_ci_runs` | 是 | 查看 GitHub Actions Workflow Runs / GitLab Pipelines 状态 |
 | `forge_release_notes` | 是 | 离线解析 `from_ref..to_ref` 提交生成分组 Release Notes |
+
+## 认证与配置说明
+
+- `ZhuYe` 宿主托管 MCP 进程默认执行 `env_clear()` 并拦截 `.mcp.json` 对宿主机凭据变量的展开。访问私有仓库或提高配额时，请在 `[plugins.config.forge-ops]` 中配置 `github_token` / `gitlab_token`（或由用户自行配置 `[mcp_servers.forge-ops].env`）；`GITHUB_TOKEN` / `GH_TOKEN` / `GITLAB_TOKEN` 环境变量回退**仅在独立运行二进制时生效**。
+- 默认仅允许向官方 `https://api.github.com` 与 `https://gitlab.com/api/v4` 发送令牌，且拒绝跟随重定向；接入自建实例需显式设置 `allow_custom_api_base = true`（强制 HTTPS；仅内网测试/明文 HTTP 才同时设置 `allow_private_networks = true`）。
