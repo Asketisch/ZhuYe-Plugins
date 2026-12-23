@@ -34,7 +34,15 @@ RELEASABLE_KINDS = {"binary-release", "example", "desktop-tier0", "desktop-wasm"
 
 
 def _git_output(*args: str, cwd: Path = ROOT) -> str:
-    res = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
+    res = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
     return res.stdout.strip() if res.returncode == 0 else ""
 
 
@@ -142,7 +150,14 @@ def _run_one(
         cmd.append("--keep")
 
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout + 30,
+        )
         log_path.write_text(proc.stdout + ("\n--- STDERR ---\n" + proc.stderr if proc.stderr else ""), encoding="utf-8")
         duration_s = time.monotonic() - started
     except subprocess.TimeoutExpired as exc:

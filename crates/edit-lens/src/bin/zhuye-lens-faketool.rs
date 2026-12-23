@@ -6,8 +6,12 @@
 use std::io::Write;
 
 fn mode() -> String {
-    let stem = std::env::current_exe()
-        .ok()
+    // 优先取 argv[0]：hard_link / symlink 共享 inode 时 current_exe() 可能解析回原始替身名。
+    let stem = std::env::args_os()
+        .next()
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.file_stem().is_some())
+        .or_else(|| std::env::current_exe().ok())
         .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
         .unwrap_or_default()
         .to_ascii_uppercase()
@@ -100,7 +104,14 @@ fn main() {
         // 留下一个继承了 stdout / stderr 的孙进程（再活 5 秒）后长睡，
         // 模拟 npm 垫片、wrapper 脚本这类会再派生进程的工具
         "spawn-sleep" => {
-            let mut grandchild = std::process::Command::new(std::env::current_exe().unwrap())
+            let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+            // 清除优先级更高的 ZHUYE_LENS_FAKE_<TOOL>，防止孙进程递归 spawn-sleep 造成 fork 炸弹。
+            for (k, _) in std::env::vars_os() {
+                if k.to_string_lossy().starts_with("ZHUYE_LENS_FAKE_") {
+                    cmd.env_remove(k);
+                }
+            }
+            let mut grandchild = cmd
                 .env("ZHUYE_LENS_FAKE", "sleep-short")
                 .spawn()
                 .expect("spawn grandchild");

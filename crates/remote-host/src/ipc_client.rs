@@ -19,6 +19,15 @@ pub async fn run_sidecar_client(addr: &str, expected_token: &str) -> Result<(), 
     let _ = stream.set_nodelay(true);
     let (mut reader, mut writer) = stream.into_split();
 
+    // 先向宿主发送认证帧，避免宿主在验证前把配置与令牌暴露给任意回环连接。
+    write_frame(
+        &mut writer,
+        &RemoteToHostMsg::ClientAuth {
+            token: expected_token.to_string(),
+        },
+    )
+    .await?;
+
     let hello: HostToRemoteMsg = read_frame(&mut reader).await?;
     let (token, protocol_version, submodule_version, zhuye_home, is_isolated, config, accel) =
         match hello {
@@ -42,7 +51,7 @@ pub async fn run_sidecar_client(addr: &str, expected_token: &str) -> Result<(), 
             _ => return Err("握手首帧必须为 Hello".to_string()),
         };
 
-    if !expected_token.is_empty() && token != expected_token {
+    if expected_token.is_empty() || !constant_time_eq(token.as_bytes(), expected_token.as_bytes()) {
         return Err("宿主握手令牌校验失败".to_string());
     }
     if protocol_version != REMOTE_IPC_PROTOCOL_VERSION {
@@ -100,7 +109,14 @@ pub async fn run_sidecar_client(addr: &str, expected_token: &str) -> Result<(), 
         }
     });
 
-    while let Ok(msg) = read_frame::<_, HostToRemoteMsg>(&mut reader).await {
+    loop {
+        let msg = match read_frame::<_, HostToRemoteMsg>(&mut reader).await {
+            Ok(msg) => msg,
+            Err(e) => {
+                tracing::warn!(target: "zhuye_remote_host", "宿主 IPC 读帧结束: {e}");
+                break;
+            }
+        };
         match msg {
             HostToRemoteMsg::Hello { .. } => {}
             HostToRemoteMsg::UpdateConfig {
@@ -139,17 +155,30 @@ pub async fn run_sidecar_client(addr: &str, expected_token: &str) -> Result<(), 
                 }
             },
             HostToRemoteMsg::Shutdown => {
-                server::stop_global(&ctx.state).await;
                 break;
             }
         }
     }
 
+    // 无论收到 Shutdown 还是异常断链/坏帧，都必须立即停掉 HTTP/WS 服务并唤醒全部在途反向请求。
+    server::stop_global(&ctx.state).await;
     // 修复原因：SidecarState 内部 Arc 仍持有 outbound sender 克隆，仅 drop 局部 out_tx 会导致 write_task.await 永久死锁。
     state.clear_outbound();
+    state.fail_pending_reverse("桌面宿主 IPC 通道已断开").await;
     drop(out_tx);
     let _ = write_task.await;
     Ok(())
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 async fn reconcile_daemon_on_config(ctx: &RuntimeContext, cfg: RemoteConfig) {
@@ -165,5 +194,115 @@ async fn reconcile_daemon_on_config(ctx: &RuntimeContext, cfg: RemoteConfig) {
         }
     } else if running.is_some() {
         server::stop_global(&ctx.state).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    use zhuye_remote_ipc::{
+        DownloadAccelSnapshot, HostToRemoteMsg, REMOTE_IPC_PROTOCOL_VERSION, RemoteConfig,
+        RemoteToHostMsg, TailscaleTrustMode, read_frame, write_frame,
+    };
+
+    use super::run_sidecar_client;
+
+    #[tokio::test]
+    async fn run_sidecar_client_stops_http_and_unblocks_inflight_call_on_ipc_drop() {
+        let host_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind host");
+        let host_addr = host_listener.local_addr().unwrap().to_string();
+        // 预先分配空闲端口，避免 config.port == 0 回落到默认 4732 与本机运行中的服务冲突。
+        let free_port = {
+            let probe = TcpListener::bind("0.0.0.0:0").await.expect("probe port");
+            probe.local_addr().unwrap().port()
+        };
+
+        let client_task = tokio::spawn(async move { run_sidecar_client(&host_addr, "tok").await });
+
+        let (mut host_stream, _) = host_listener.accept().await.expect("accept sidecar");
+        let auth: RemoteToHostMsg = read_frame(&mut host_stream).await.expect("read auth");
+        assert!(matches!(auth, RemoteToHostMsg::ClientAuth { ref token } if token == "tok"));
+        write_frame(
+            &mut host_stream,
+            &HostToRemoteMsg::Hello {
+                token: "tok".into(),
+                protocol_version: REMOTE_IPC_PROTOCOL_VERSION,
+                submodule_version: "0.1.27".into(),
+                zhuye_home: None,
+                is_isolated: true,
+                config: RemoteConfig {
+                    port: free_port,
+                    auth_token: Some("HTTP-TOK".into()),
+                    auto_start_daemon: true,
+                    enable_mobile_web: true,
+                    trust_mode: TailscaleTrustMode::TokenOnly,
+                    ..Default::default()
+                },
+                download_accel: DownloadAccelSnapshot::default(),
+            },
+        )
+        .await
+        .expect("send hello");
+
+        let ready: RemoteToHostMsg = read_frame(&mut host_stream).await.expect("read ready");
+        let http_port = match ready {
+            RemoteToHostMsg::Ready {
+                status_port: Some(p),
+                ..
+            } => p,
+            other => panic!("expected Ready with status_port, got {other:?}"),
+        };
+
+        // 发起一个会挂起在 call_host 的 HTTP 请求，确认宿主收到 ReverseRequest。
+        let http_task = tokio::spawn(async move {
+            let mut s = TcpStream::connect(("127.0.0.1", http_port))
+                .await
+                .expect("connect http");
+            let req = "GET /mobile/api/live-sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer HTTP-TOK\r\nConnection: close\r\n\r\n";
+            s.write_all(req.as_bytes()).await.unwrap();
+            let mut buf = Vec::new();
+            let _ = s.read_to_end(&mut buf).await;
+            String::from_utf8_lossy(&buf).into_owned()
+        });
+
+        loop {
+            let msg: RemoteToHostMsg = read_frame(&mut host_stream)
+                .await
+                .expect("read reverse req");
+            if matches!(msg, RemoteToHostMsg::ReverseRequest { .. }) {
+                break;
+            }
+        }
+
+        // 在反向请求尚未响应时直接发送非法帧并关闭连接（模拟异常帧/断链）。
+        let bad_payload =
+            b"{\"kind\":\"reverse_response\",\"rev_id\":1,\"result\":\"not-an-enum\"}";
+        host_stream
+            .write_all(&(bad_payload.len() as u32).to_le_bytes())
+            .await
+            .unwrap();
+        host_stream.write_all(bad_payload).await.unwrap();
+        host_stream.flush().await.unwrap();
+        drop(host_stream);
+
+        // 修复前：call_host 持有 out_tx 克隆且 pending_rev 未唤醒，write_task.await 阻塞 60s。
+        let finished = tokio::time::timeout(Duration::from_secs(2), client_task).await;
+        assert!(
+            finished.is_ok(),
+            "run_sidecar_client hung after IPC disconnect while call_host was in flight"
+        );
+        assert!(finished.unwrap().unwrap().is_ok());
+
+        let http_done = tokio::time::timeout(Duration::from_secs(2), http_task).await;
+        assert!(http_done.is_ok(), "in-flight HTTP request did not unblock");
+
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            TcpStream::connect(("127.0.0.1", http_port)).await.is_err(),
+            "HTTP listener stayed open after IPC disconnect"
+        );
     }
 }

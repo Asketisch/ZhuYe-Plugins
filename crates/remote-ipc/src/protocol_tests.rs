@@ -3,8 +3,9 @@
 use serde_json::json;
 
 use crate::{
-    HostReverseResp, PtyEventDto, RemoteConnectedSessionDto, RemoteHost, RemoteToHostMsg,
-    SharedWorkspaceEntry, SidecarPushEvent, SidecarResponse, encode_frame, read_frame,
+    HostReverseReq, HostReverseResp, LiveSessionSummary, PtyEventDto, RemoteConnectedSessionDto,
+    RemoteHost, RemoteToHostMsg, SharedWorkspaceEntry, SidecarPushEvent, SidecarResponse,
+    encode_frame, read_frame,
 };
 
 #[tokio::test]
@@ -69,10 +70,32 @@ async fn sidecar_and_reverse_response_variants_roundtrip_without_serde_tag_error
             session_count: 2,
             is_current: true,
         }]),
+        HostReverseResp::LiveSessions(vec![LiveSessionSummary {
+            session_id: "sid-live".into(),
+            title: "Active chat".into(),
+            workspace: "/tmp/proj".into(),
+            model: "gpt-test".into(),
+            slot: "foreground".into(),
+            running: true,
+            pending_count: 1,
+            permission_mode: Some("prompt".into()),
+            readonly: false,
+        }]),
     ];
     for rev in rev_resps {
         let s = serde_json::to_string(&rev).expect("HostReverseResp serialize");
         let _: HostReverseResp = serde_json::from_str(&s).expect("HostReverseResp deserialize");
+    }
+
+    for req in [
+        HostReverseReq::ListLiveSessions,
+        HostReverseReq::GetSessionSnapshot {
+            sid: "sid-live".into(),
+            workspace: Some("/tmp/proj".into()),
+        },
+    ] {
+        let s = serde_json::to_string(&req).expect("HostReverseReq serialize");
+        let _: HostReverseReq = serde_json::from_str(&s).expect("HostReverseReq deserialize");
     }
 
     let push = SidecarPushEvent::PtyEvent(PtyEventDto::Output {
