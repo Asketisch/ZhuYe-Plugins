@@ -59,6 +59,7 @@ impl RemoteClient {
     pub fn new(config: RemoteConfig) -> Result<Self, String> {
         let http = reqwest::Client::builder()
             .timeout(config.timeout)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))?;
         Ok(Self { config, http })

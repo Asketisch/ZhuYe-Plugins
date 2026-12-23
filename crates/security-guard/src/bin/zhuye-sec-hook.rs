@@ -6,7 +6,8 @@
 //! - `secret_guard_mode = "warn"`（默认）：注入 `inject` 安全提醒而不阻断操作；
 //! - `secret_guard_mode = "block"`：对命中项返回 `deny` 拦截写入。
 //!
-//! 无论解析异常或无命中均以退出码 0 正常退出，避免异常破坏主流程。
+//! - `secret_guard_mode = "warn"`（默认）：异常或解析失败时注入提醒而不阻断操作；
+//! - `secret_guard_mode = "block"`：命中或载荷异常时失败关闭返回 `deny`。
 
 use std::io::Read;
 

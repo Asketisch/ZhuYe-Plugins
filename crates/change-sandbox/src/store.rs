@@ -55,15 +55,27 @@ pub fn normalize_lexical(path: &Path) -> PathBuf {
 /// 先按字面前缀判断；失败时两边都规范化再比。目标可能尚不存在，此时规范化它的父目录。
 pub fn relative_key(workspace: &Path, file: &Path) -> Option<String> {
     let key = |p: &Path| p.to_string_lossy().replace('\\', "/");
-    if let Ok(rel) = file.strip_prefix(workspace) {
-        return Some(key(rel));
+    if let Ok(base) = workspace.canonicalize() {
+        let target = match file.canonicalize() {
+            Ok(t) => t,
+            Err(_) => {
+                let norm = normalize_lexical(file);
+                let mut cur = norm.as_path();
+                let mut tail = Vec::new();
+                while !cur.exists() {
+                    tail.push(cur.file_name()?.to_os_string());
+                    cur = cur.parent()?;
+                }
+                let mut resolved = cur.canonicalize().ok()?;
+                for part in tail.into_iter().rev() {
+                    resolved.push(part);
+                }
+                resolved
+            }
+        };
+        return target.strip_prefix(base).ok().map(key);
     }
-    let base = workspace.canonicalize().ok()?;
-    let target = match file.canonicalize() {
-        Ok(t) => t,
-        Err(_) => file.parent()?.canonicalize().ok()?.join(file.file_name()?),
-    };
-    target.strip_prefix(base).ok().map(key)
+    file.strip_prefix(workspace).ok().map(key)
 }
 
 /// 一个变更集的持久状态。

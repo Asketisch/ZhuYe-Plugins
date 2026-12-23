@@ -139,7 +139,7 @@ pub fn start_ipc_server(
             let _ = std::fs::remove_file(&socket_path);
         }
         let listener = UnixListener::bind(&socket_path)?;
-        let _ = std::fs::set_permissions(&socket_path, std::fs::Permissions::from_mode(0o600));
+        std::fs::set_permissions(&socket_path, std::fs::Permissions::from_mode(0o600))?;
 
         let transport = EndpointTransport::Unix {
             socket_path: socket_path.clone(),
@@ -230,6 +230,17 @@ fn write_meta_file(path: &Path, meta: &EndpointMeta) -> Result<(), DistillError>
     Ok(())
 }
 
+fn constant_time_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 fn handle_stream<S: std::io::Read + std::io::Write>(
     stream: S,
     expected_token: Option<&str>,
@@ -243,7 +254,10 @@ fn handle_stream<S: std::io::Read + std::io::Write>(
     let ack = match serde_json::from_str::<TurnSettledIpcRequest>(line.trim()) {
         Ok(req) => {
             if let Some(expected) = expected_token
-                && req.token.as_deref() != Some(expected)
+                && !req
+                    .token
+                    .as_deref()
+                    .is_some_and(|got| constant_time_eq_bytes(got.as_bytes(), expected.as_bytes()))
             {
                 TurnSettledIpcAck {
                     accepted: false,

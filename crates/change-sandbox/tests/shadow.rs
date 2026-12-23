@@ -1298,3 +1298,25 @@ fn corrupt_or_missing_state_is_reported_not_panicked() {
         "junk and the corrupt set are not counted"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn relative_key_rejects_symlink_inside_workspace_pointing_outside() {
+    let ws = new_ws();
+    let outside = TempDir::new().unwrap();
+    let secret = outside.path().join("outside.txt");
+    std::fs::write(&secret, b"nope").unwrap();
+    let link = ws.path().join("link.txt");
+    std::os::unix::fs::symlink(&secret, &link).unwrap();
+    assert_eq!(
+        zhuye_change_sandbox::store::relative_key(ws.path(), &link),
+        None
+    );
+
+    let dir_link = ws.path().join("dir-link");
+    std::os::unix::fs::symlink(outside.path(), &dir_link).unwrap();
+    assert_eq!(
+        zhuye_change_sandbox::store::relative_key(ws.path(), &dir_link.join("new.txt")),
+        None
+    );
+}

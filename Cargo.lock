@@ -3095,6 +3095,7 @@ dependencies = [
  "plugin-mcp",
  "regex",
  "rusqlite",
+ "sanitize",
  "serde",
  "serde_json",
  "sha2",

@@ -5,7 +5,7 @@
 <p align="center">“折烛夜一花，倾与二君子尝。”<br><sub>——《纂异记·嵩岳嫁女》</sub></p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="许可证：MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue?style=flat-square" alt="许可证：MIT / Apache-2.0"></a>
   <a href="https://github.com/Asketisch/ZhuYe-Plugins/actions/workflows/ci.yml"><img src="https://github.com/Asketisch/ZhuYe-Plugins/actions/workflows/ci.yml/badge.svg" alt="CI 状态"></a>
   <a href="#参与贡献与联系"><img src="https://img.shields.io/badge/contact-song.jobmail%40gmail.com-2ea44f?style=flat-square" alt="联系邮箱"></a>
 </p>
@@ -137,7 +137,7 @@ zhuye plugin enable kms@inline
 
 ## 3. 引擎内置 / 门控插件元数据（无需单独下载）
 
-下表 **8** 个带有独立 `plugin.toml` 清单与文档的插件随 `ZhuYe` / `ZhuYe-Desktop` 主程序编译内置，另有 **17** 个无独立目录的 `BUNDLED_PLUGIN_DEFAULTS` 进程内扩展（`plan-mode`、`goal-mode`、`smart-prompt`、`privacy-masking`、`deliverables`、`btw`、`arena`、`spill-locator`、`memory-curator`、`skill-curator`、`turn-meter`、`harness-profile`、`code-mode`、`workflow-dag`、`tool-defer`，加 `model-routing`/`background-watch`；共 23 项），可通过 `[plugins].profile`（`standard` / `pure`）或 `zhuye plugin enable/disable` 控制开关，在 Desktop 中通过扩展中心 / 输入框菜单 / 观测页签呈现。
+下表 **8** 个带有独立 `plugin.toml` 清单与文档的插件随 `ZhuYe` / `ZhuYe-Desktop` 主程序编译内置，另有 **16** 个无独立目录的 `BUNDLED_PLUGIN_DEFAULTS` 进程内扩展（`plan-mode`、`goal-mode`、`smart-prompt`、`privacy-masking`、`deliverables`、`btw`、`arena`、`spill-locator`、`memory-curator`、`notes-recall`、`skill-curator`、`turn-meter`、`harness-profile`、`code-mode`、`workflow-dag`、`tool-defer`；共 **24** 项），可通过 `[plugins].profile`（`standard` / `pure`）或 `zhuye plugin enable/disable` 控制开关，在 Desktop 中通过扩展中心 / 输入框菜单 / 观测页签呈现。
 
 <!-- BEGIN:PLUGINS_BUILTIN_ZH -->
 | 插件 | 默认状态 | 适用端 | 上游源码路径 | 定位 |
@@ -145,11 +145,11 @@ zhuye plugin enable kms@inline
 | [`web-search`](plugins/web-search/README.md) | **默认开** | CLI, Desktop | `crates/abilities/tools/src/builtins/web/web_search.rs` | `web_search` 工具（Brave API）。**门控型，默认开**；disable 即工具不注册（区别于 `[active].disallowed_tools` 仅隐藏） |
 | [`notebook`](plugins/notebook/README.md) | **默认开** | CLI, Desktop | `crates/abilities/tools/src/builtins/fs/notebook_edit.rs` | `notebook_edit` 工具（Jupyter cell 级编辑）。**门控型，默认开** |
 | [`smart-switch`](plugins/smart-switch/README.md) | **默认开** | CLI, Desktop | `crates/abilities/llm/src/smart_switch.rs` | 智能切换编排器：对声明 `check_via` 的凭据周期轮询余额/套餐 API（默认 5 分钟），耗尽提前冷却、充值恢复解除，组级耗尽发 `Routing{group_drained}`。**门控型，默认开** |
-| [`goal-queue`](plugins/goal-queue/README.md) | 默认关 | CLI, Desktop | `crates/orchestration/goal` | FIFO 队列模式：启用后注册 `queue` 工具并启动队列 driver（**门控型，默认关**；常规自验证目标循环已由默认开启的 `goal-mode` 内置插件提供） |
+| [`goal-queue`](plugins/goal-queue/README.md) | 默认关 | CLI, Desktop | `crates/orchestration/goal, crates/integrations/stream/src/queue.rs, crates/runtime/session/src/extensions.rs` | FIFO 队列模式：启用后注册 `queue` 工具并启动队列 driver（**门控型，默认关**；常规自验证目标循环已由默认开启的 `goal-mode` 内置插件提供） |
 | [`verify-hooks`](plugins/verify-hooks/README.md) | 默认关 | CLI, Desktop | `crates/abilities/hooks/src/builtins` | `verification` / `test_runner` 校验双 hook 的插件启用路径。**门控型，默认关**（双路径：与 config `[hooks] enabled` 等价） |
-| [`lsp`](plugins/lsp/README.md) | 默认关 | CLI, Desktop | `crates/integrations/lsp` | LSP 集成的**粗粒度开关**与文档载体：激活始终由 `[lsp_servers]` 配置驱动；disable 即整体关闭。**门控型** |
+| [`lsp`](plugins/lsp/README.md) | 默认关 | CLI, Desktop | `crates/integrations/lsp` | LSP 集成的**粗粒度开关**与文档载体：存在 `[lsp_servers]` 配置时即启用（无配置则空转）；`disable` 整体关闭。**门控型** |
 | [`model-routing`](plugins/model-routing/README.md) | **默认开** | CLI, Desktop | `crates/integrations/model-routing` | 自动切换模型插件：`TierRouter` 启发式分级与迟滞防抖、`effort` 映射、`fallbacks` 降级、配额冷却与 `models.dev` 后台刷新（**进程内 RuntimePlugin，默认开，支持热重载**） |
-| [`background-watch`](plugins/background-watch/plugin.toml) | **默认开** | CLI, Desktop | `crates/resources/plugin/src/background_watch.rs` | 后台进程完成事件监听插件：事件驱动 `background_wait` / `background_kill` 工具、防轮询提示钩子与空闲期自动唤醒续跑（**进程内 RuntimePlugin，默认开，支持热重载**） |
+| [`background-watch`](plugins/background-watch/README.md) | **默认开** | CLI, Desktop | `crates/resources/plugin/src/background_watch.rs` | 后台进程完成事件监听插件：事件驱动 `background_wait` / `background_kill` 工具、防轮询提示钩子与空闲期自动唤醒续跑（**进程内 RuntimePlugin，默认开，支持热重载**） |
 <!-- END:PLUGINS_BUILTIN_ZH -->
 
 ## 从源码构建与本地打包

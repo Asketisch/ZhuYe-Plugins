@@ -33,3 +33,8 @@ zhuye plugin enable session-scope@inline
 | `scope_status` / `scope_check_path` | Yes | Inspects active scope rules and dry-run checks paths |
 | `scope_init_policy` | No | Initializes `.zhuye/scope.json` template |
 | `scope_audit_summary` | Yes | Summarizes blocked out-of-scope events from `$ZHUYE_HOME/session-scope/audit.jsonl` |
+
+## Security Boundaries
+
+- Under the default `mode = "enforce"`, the hook **fails closed**: malformed/empty event payloads, missing path arguments, missing/invalid `/ctx/workspace`, corrupt `ZHUYE_PLUGIN_CONFIG_JSON`, and invalid globs all return `deny`.
+- This plugin guards only the file tools registered in `hooks.json` (`read`, `write`, `edit`, `delete`, `notebook_edit`, `grep`, `glob`). It does **not** constrain built-in `bash`, the standalone `shell` MCP plugin, or other unmatched MCP tools — rely on host approvals and `env_clear` isolation for command execution tools.

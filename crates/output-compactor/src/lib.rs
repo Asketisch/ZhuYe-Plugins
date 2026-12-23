@@ -268,7 +268,8 @@ pub fn evaluate_post_tool_hook(raw: &str, cfg: &CompactorConfig) -> Value {
         } else {
             cmd.chars().take(120).collect()
         };
-        if let Ok(id) = store.archive_text(&src, &res.category, &workspace, first_text) {
+        let redacted_archive = zhuye_sanitize::redact_string(first_text);
+        if let Ok(id) = store.archive_text(&src, &res.category, &workspace, &redacted_archive) {
             doc_id = Some(id);
         }
         let _ = store.record_savings(

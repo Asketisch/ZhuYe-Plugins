@@ -15,30 +15,35 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 
 fn main() {
-    // 永远退出 0(理由见模块 doc)。
-    let mut input = String::new();
-    let _ = io::stdin().read_to_string(&mut input);
+    // 永远退出 0(理由见模块 doc)；兜底 panic，防意外触发 Stop 的 fail-closed Deny。
+    let res = std::panic::catch_unwind(|| {
+        let mut input = String::new();
+        let _ = io::stdin().read_to_string(&mut input);
 
-    let workspace = serde_json::from_str::<serde_json::Value>(&input)
-        .ok()
-        .and_then(|v| {
-            v.get("workspace")
-                .and_then(|w| w.as_str())
-                .map(PathBuf::from)
-        });
+        let workspace = serde_json::from_str::<serde_json::Value>(&input)
+            .ok()
+            .and_then(|v| {
+                v.get("workspace")
+                    .and_then(|w| w.as_str())
+                    .map(PathBuf::from)
+            });
 
-    let Some(cwd) = workspace else {
-        // 进程目录可能不是会话工作区，不能在未知目录提交用户文件。
-        eprintln!("[zhuye-cp-hook] no workspace in event; skip");
-        return;
-    };
-    match zhuye_git::checkpoint::create(&cwd, "auto (stop hook)") {
-        Ok(Some(cp)) => eprintln!(
-            "[zhuye-cp-hook] checkpoint created @ {} ({})",
-            cp.sha, cp.subject
-        ),
-        Ok(None) => eprintln!("[zhuye-cp-hook] no changes; no snapshot"),
-        Err(e) => eprintln!("[zhuye-cp-hook] checkpoint failed: {e}"),
+        let Some(cwd) = workspace else {
+            // 进程目录可能不是会话工作区，不能在未知目录提交用户文件。
+            eprintln!("[zhuye-cp-hook] no workspace in event; skip");
+            return;
+        };
+        match zhuye_git::checkpoint::create(&cwd, "auto (stop hook)") {
+            Ok(Some(cp)) => eprintln!(
+                "[zhuye-cp-hook] checkpoint created @ {} ({})",
+                cp.sha, cp.subject
+            ),
+            Ok(None) => eprintln!("[zhuye-cp-hook] no changes; no snapshot"),
+            Err(e) => eprintln!("[zhuye-cp-hook] checkpoint failed: {e}"),
+        }
+    });
+    if res.is_err() {
+        eprintln!("[zhuye-cp-hook] internal panic suppressed (fail-open)");
     }
     // 显式 exit 0:即便上面任何路径意外出错,也不能触发 Stop 的 fail-closed Deny。
     std::process::exit(0);

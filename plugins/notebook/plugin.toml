@@ -18,5 +18,6 @@
 name = "notebook"
 version = "0.1.0"
 description = "notebook_edit 工具(Jupyter .ipynb cell 级编辑):数据科学场景,默认开启;可整体禁用或仅对 LLM 隐藏"
+license = "Apache-2.0"
 keywords = ["notebook", "jupyter", "ipynb", "gated"]
 commands = "./commands"

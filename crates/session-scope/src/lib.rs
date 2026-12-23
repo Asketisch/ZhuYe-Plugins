@@ -165,11 +165,32 @@ pub fn dispatch_tool(name: &str, args: &Value, cfg: &ScopeConfig) -> Value {
 /// 评估 `PreToolUse` 事件。
 pub fn evaluate_pre_tool_hook(raw: &str, cfg: &ScopeConfig) -> Value {
     let mode = cfg.scope_mode();
-    if mode == ScopeMode::Off || raw.trim().is_empty() {
+    if mode == ScopeMode::Off {
         return json!({ "decision": "allow" });
     }
+    let guard_error = |rule: &str, reason: String| match mode {
+        ScopeMode::Enforce => {
+            json!({ "decision": "deny", "reason": format!("[session-scope:{rule}] {reason}") })
+        }
+        ScopeMode::Ask => {
+            json!({ "decision": "ask", "reason": format!("[session-scope:{rule}] {reason}") })
+        }
+        ScopeMode::Warn => {
+            json!({ "decision": "inject", "content": format!("[session-scope:{rule}] {reason}") })
+        }
+        ScopeMode::Off => json!({ "decision": "allow" }),
+    };
+    if raw.trim().is_empty() {
+        return guard_error(
+            "malformed-event",
+            "PreToolUse 事件载荷为空，无法校验工作区边界".to_string(),
+        );
+    }
     let Ok(ev) = serde_json::from_str::<Value>(raw) else {
-        return json!({ "decision": "allow" });
+        return guard_error(
+            "malformed-event",
+            "PreToolUse 事件 JSON 解析失败，无法校验工作区边界".to_string(),
+        );
     };
     let tool = ev
         .get("tool")
@@ -187,14 +208,23 @@ pub fn evaluate_pre_tool_hook(raw: &str, cfg: &ScopeConfig) -> Value {
         .or_else(|| args.get("dir"))
         .and_then(Value::as_str)
     else {
-        return json!({ "decision": "allow" });
+        return guard_error(
+            "missing-path",
+            format!("工具 `{tool}` 缺少路径参数，无法校验工作区边界"),
+        );
     };
     let Some(ws_str) = ev.pointer("/ctx/workspace").and_then(Value::as_str) else {
-        return json!({ "decision": "allow" });
+        return guard_error(
+            "missing-workspace",
+            "事件缺少 `/ctx/workspace`，无法校验工作区边界".to_string(),
+        );
     };
     let ws = PathBuf::from(ws_str);
     if !ws.is_absolute() || ws.parent().is_none() {
-        return json!({ "decision": "allow" });
+        return guard_error(
+            "invalid-workspace",
+            format!("工作区路径 `{ws_str}` 非有效绝对非根目录，无法校验边界"),
+        );
     }
     let proj = ScopeConfig::load_project_policy(&ws);
     let verdict = check_access(&ws, raw_path, &tool, cfg, &proj);
@@ -239,33 +269,47 @@ pub fn check_access(
         .ok()
         .map(|p| p.to_string_lossy().replace('\\', "/"));
 
-    // 1. deny_globs（无论读写均拦截）
-    if let Ok(deny_set) = build_globset(&cfg.blocked_globs(project)) {
-        let norm_abs = target_canon.to_string_lossy().replace('\\', "/");
-        if deny_set.is_match(&norm_abs)
-            || rel_to_ws.as_deref().is_some_and(|r| deny_set.is_match(r))
-        {
+    // 1. deny_globs（无论读写均拦截；规则解析失败则失败关闭）
+    let deny_set = match build_globset(&cfg.blocked_globs(project)) {
+        Ok(set) => set,
+        Err(err) => {
             return ScopeVerdict {
                 allowed: false,
-                rule: "deny-glob".to_string(),
-                reason: format!("路径 `{raw_path}` 命中会话禁用规则 deny_globs"),
+                rule: "invalid-glob".to_string(),
+                reason: format!("deny_globs 规则无效，拒绝放行: {err}"),
             };
         }
-    }
-
-    // 2. read_only_globs（读放行、写拦截）
-    if is_write
-        && let Some(ref rel) = rel_to_ws
-        && let Ok(ro_set) = build_globset(&cfg.ro_globs(project))
-        && ro_set.is_match(rel)
-    {
+    };
+    let norm_abs = target_canon.to_string_lossy().replace('\\', "/");
+    if deny_set.is_match(&norm_abs) || rel_to_ws.as_deref().is_some_and(|r| deny_set.is_match(r)) {
         return ScopeVerdict {
             allowed: false,
-            rule: "read-only-path".to_string(),
-            reason: format!(
-                "路径 `{rel}` 位于只读保护范围（read_only_globs），禁止 `{tool_low}` 写入"
-            ),
+            rule: "deny-glob".to_string(),
+            reason: format!("路径 `{raw_path}` 命中会话禁用规则 deny_globs"),
         };
+    }
+
+    // 2. read_only_globs（读放行、写拦截；规则解析失败则失败关闭）
+    if is_write && let Some(ref rel) = rel_to_ws {
+        let ro_set = match build_globset(&cfg.ro_globs(project)) {
+            Ok(set) => set,
+            Err(err) => {
+                return ScopeVerdict {
+                    allowed: false,
+                    rule: "invalid-glob".to_string(),
+                    reason: format!("read_only_globs 规则无效，拒绝写入: {err}"),
+                };
+            }
+        };
+        if ro_set.is_match(rel) {
+            return ScopeVerdict {
+                allowed: false,
+                rule: "read-only-path".to_string(),
+                reason: format!(
+                    "路径 `{rel}` 位于只读保护范围（read_only_globs），禁止 `{tool_low}` 写入"
+                ),
+            };
+        }
     }
 
     // 3. 工作区内放行
@@ -480,5 +524,33 @@ mod tests {
             evaluate_pre_tool_hook(&ev.to_string(), &cfg)["decision"],
             json!("deny")
         );
+
+        // Enforce 模式必须失败关闭
+        assert_eq!(
+            evaluate_pre_tool_hook("{broken-json", &cfg)["decision"],
+            json!("deny")
+        );
+        assert_eq!(evaluate_pre_tool_hook("", &cfg)["decision"], json!("deny"));
+        assert_eq!(
+            evaluate_pre_tool_hook(
+                &json!({ "tool": "read", "args": { "path": "a.rs" } }).to_string(),
+                &cfg
+            )["decision"],
+            json!("deny")
+        );
+        assert_eq!(
+            evaluate_pre_tool_hook(
+                &json!({ "tool": "read", "args": { "path": "a.rs" }, "ctx": { "workspace": "relative/ws" } }).to_string(),
+                &cfg
+            )["decision"],
+            json!("deny")
+        );
+        let bad_glob_cfg = ScopeConfig {
+            deny_globs: "[unclosed".to_string(),
+            audit_log: false,
+            ..ScopeConfig::default()
+        };
+        let bad_glob_verdict = check_access(ws.path(), "src/main.rs", "read", &bad_glob_cfg, &proj);
+        assert!(!bad_glob_verdict.allowed && bad_glob_verdict.rule == "invalid-glob");
     }
 }

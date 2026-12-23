@@ -9,6 +9,7 @@
 
 use std::future::Future;
 use std::io::{self, BufRead, Write};
+use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 
 use serde::de::DeserializeOwned;
@@ -344,14 +345,9 @@ pub fn resolve_path_with_base(
     if !workspace_only {
         return Ok(candidate);
     }
-    let base_canon = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
-    let target_canon = if candidate.exists() {
-        candidate
-            .canonicalize()
-            .map_err(|e| format!("无法规范化路径 {}: {e}", candidate.display()))?
-    } else {
-        normalize_lexical(&candidate)
-    };
+    let base_canon =
+        strip_verbatim_prefix(&cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf()));
+    let target_canon = strip_verbatim_prefix(&canonicalize_with_ancestor(&candidate)?);
     if !target_canon.starts_with(&base_canon) {
         return Err(format!(
             "安全限制：路径 {} 超出当前工作区 {}（可在插件配置中关闭 workspace_only）",
@@ -359,7 +355,97 @@ pub fn resolve_path_with_base(
             base_canon.display()
         ));
     }
-    Ok(candidate)
+    Ok(target_canon)
+}
+
+/// 剥离 Windows `std::fs::canonicalize()` 产生的 `\\?\` 扩展前缀，避免与普通路径比较或展示失配。
+pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
+/// 对目标路径做规范化：不存在时回溯到最近存在的祖先目录做 `canonicalize()`，再拼回尾部组件。
+/// 这样既避免 Windows 上 `\\?\` 前缀不匹配，也能拦截父目录经软链逃出工作区后创建新文件。
+pub fn canonicalize_with_ancestor(candidate: &Path) -> Result<PathBuf, String> {
+    if candidate.exists() {
+        return candidate
+            .canonicalize()
+            .map_err(|e| format!("无法规范化路径 {}: {e}", candidate.display()));
+    }
+    let normalized = normalize_lexical(candidate);
+    let mut cur = normalized.as_path();
+    let mut tail = Vec::new();
+    while !cur.exists() {
+        let Some(name) = cur.file_name() else {
+            return Ok(normalized);
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = cur.parent() else {
+            return Ok(normalized);
+        };
+        cur = parent;
+    }
+    let mut resolved = cur
+        .canonicalize()
+        .map_err(|e| format!("无法规范化路径 {}: {e}", cur.display()))?;
+    for part in tail.into_iter().rev() {
+        resolved.push(part);
+    }
+    Ok(resolved)
+}
+
+/// 恒定时间字节串比对，用于令牌校验防计时侧信道。
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// 判断主机名是否属于回环或本机内网保留域（自动剔除 DNS 尾点 `.`）。
+pub fn is_blocked_hostname(host: &str) -> bool {
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+}
+
+/// 判断 IP 地址是否属于回环、私网、链路本地、CGNAT、保留或组播地址（含 IPv4-mapped IPv6）。
+pub fn is_restricted_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || (o[0] == 100 && (64..=127).contains(&o[1]))
+                || o[0] >= 240
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_restricted_ip(IpAddr::V4(mapped));
+            }
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+        }
+    }
 }
 
 fn normalize_lexical(path: &Path) -> PathBuf {
@@ -421,8 +507,29 @@ pub fn opt_str_vec(args: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// 创建私密目录并在 Unix 上收紧为 `0o700`。
+pub fn ensure_private_dir(path: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(path).map_err(|e| format!("创建目录 {} 失败: {e}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("设置目录权限 {} 失败: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
 /// 原子写文件（同目录临时文件 + flush + sync_all + rename）。
 pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    atomic_write_bytes_inner(path, bytes, false)
+}
+
+/// 原子写敏感文件（Unix 上创建临时文件时即设 `0o600`，避免先写后 chmod 竞态）。
+pub fn atomic_write_bytes_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    atomic_write_bytes_inner(path, bytes, true)
+}
+
+fn atomic_write_bytes_inner(path: &Path, bytes: &[u8], private_mode: bool) -> Result<(), String> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -434,11 +541,23 @@ pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "file".to_string());
     let tmp = path.with_file_name(format!(".{fname}.{}.tmp", uuid::Uuid::new_v4()));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    if private_mode {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private_mode;
+    let mut file = opts
         .open(&tmp)
         .map_err(|e| format!("创建临时文件 {} 失败: {e}", tmp.display()))?;
+    #[cfg(unix)]
+    if private_mode {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+    }
     if let Err(err) = file
         .write_all(bytes)
         .and_then(|_| file.flush())
@@ -562,5 +681,102 @@ mod tests {
         let ok = resolve_path_with_base("src", false, Path::new("/Users/demo/repo"), Some(&home))
             .unwrap();
         assert_eq!(ok, PathBuf::from("/Users/demo/repo/src"));
+    }
+
+    #[test]
+    fn restricted_ip_and_hostname_checks_cover_edge_cases() {
+        assert!(is_restricted_ip("127.0.0.1".parse().unwrap()));
+        assert!(is_restricted_ip("169.254.169.254".parse().unwrap()));
+        assert!(is_restricted_ip("100.64.0.1".parse().unwrap()));
+        assert!(is_restricted_ip("240.0.0.1".parse().unwrap()));
+        assert!(is_restricted_ip("224.0.0.1".parse().unwrap()));
+        assert!(is_restricted_ip("::ffff:127.0.0.1".parse().unwrap()));
+        assert!(is_restricted_ip("::ffff:169.254.169.254".parse().unwrap()));
+        assert!(!is_restricted_ip("1.1.1.1".parse().unwrap()));
+        assert!(!is_restricted_ip("8.8.8.8".parse().unwrap()));
+
+        assert!(is_blocked_hostname("localhost"));
+        assert!(is_blocked_hostname("localhost."));
+        assert!(is_blocked_hostname("foo.LOCALHOST."));
+        assert!(is_blocked_hostname("db.internal"));
+        assert!(is_blocked_hostname("printer.local."));
+        assert!(!is_blocked_hostname("example.com"));
+
+        assert!(constant_time_eq(b"secret", b"secret"));
+        assert!(!constant_time_eq(b"secret", b"secrex"));
+        assert!(!constant_time_eq(b"secret", b"short"));
+    }
+
+    #[test]
+    fn resolve_path_returns_canonical_and_blocks_symlink_escape() {
+        let ws = TempDir::new().unwrap();
+        let nested = ws.path().join("sub").join("app.db");
+        let ok = resolve_path_with_base(nested.to_str().unwrap(), true, ws.path(), None).unwrap();
+        let ws_canon = strip_verbatim_prefix(&ws.path().canonicalize().unwrap());
+        assert_eq!(ok, ws_canon.join("sub").join("app.db"));
+
+        let escape = ws
+            .path()
+            .join("sub")
+            .join("..")
+            .join("..")
+            .join("outside.db");
+        let err =
+            resolve_path_with_base(escape.to_str().unwrap(), true, ws.path(), None).unwrap_err();
+        assert!(err.contains("超出当前工作区"), "{err}");
+
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\D:\a\ws")),
+            PathBuf::from(r"D:\a\ws")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\UNC\srv\share\dir")),
+            PathBuf::from(r"\\srv\share\dir")
+        );
+
+        #[cfg(unix)]
+        {
+            let outside = TempDir::new().unwrap();
+            let link = ws.path().join("escape-link");
+            std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+            let evil = link.join("new-file.db");
+            let sym_err =
+                resolve_path_with_base(evil.to_str().unwrap(), true, ws.path(), None).unwrap_err();
+            assert!(sym_err.contains("超出当前工作区"), "{sym_err}");
+
+            let sub = ws.path().join("real");
+            std::fs::create_dir_all(&sub).unwrap();
+            let alias = ws.path().join("alias");
+            std::os::unix::fs::symlink(&sub, &alias).unwrap();
+            let f = sub.join("ok.txt");
+            std::fs::write(&f, b"hi").unwrap();
+            let resolved = resolve_path_with_base(
+                alias.join("ok.txt").to_str().unwrap(),
+                true,
+                ws.path(),
+                None,
+            )
+            .unwrap();
+            assert_eq!(resolved, f.canonicalize().unwrap());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_dir_and_atomic_write_use_strict_modes() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = TempDir::new().unwrap();
+        let priv_dir = root.path().join("vault");
+        ensure_private_dir(&priv_dir).unwrap();
+        assert_eq!(
+            std::fs::metadata(&priv_dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        let secret = priv_dir.join("config.toml");
+        atomic_write_bytes_private(&secret, b"token=abc").unwrap();
+        assert_eq!(
+            std::fs::metadata(&secret).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 }

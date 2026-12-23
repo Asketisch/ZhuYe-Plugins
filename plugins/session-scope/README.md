@@ -33,3 +33,8 @@ zhuye plugin enable session-scope@inline
 | `scope_status` / `scope_check_path` | 是 | 查看生效边界规则并预检任意路径 |
 | `scope_init_policy` | 否 | 生成 `.zhuye/scope.json` 项目策略模板 |
 | `scope_audit_summary` | 是 | 汇总 `$ZHUYE_HOME/session-scope/audit.jsonl` 越界拦截统计 |
+
+## 安全边界说明
+
+- 默认 `mode = "enforce"` 下采用**失败关闭**：畸形/空事件载荷、缺少路径参数、缺少或非法 `/ctx/workspace`、损坏的 `ZHUYE_PLUGIN_CONFIG_JSON` 以及无效 glob 规则均返回 `deny`。
+- 本插件仅拦截 `hooks.json` 声明的文件工具（`read` / `write` / `edit` / `delete` / `notebook_edit` / `grep` / `glob`），**不拦截内置 `bash`、独立 `shell` MCP 插件及其他未匹配的外部 MCP 工具**；高权限执行面需依赖宿主审批与 `env_clear` 沙箱。

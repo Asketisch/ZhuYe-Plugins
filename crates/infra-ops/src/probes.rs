@@ -92,11 +92,14 @@ pub fn system_health_snapshot() -> Value {
     })
 }
 
-/// 探测指定 TCP 端口连通性与耗时，或枚举当前本机正在监听的 TCP 端口及对应进程。
+const MAX_PROBE_PORTS: usize = 64;
+
+/// 探测指定 TCP 端口连通性与耗时，或枚举当前本机正在监听的 TCP 端口及对应进程（单次上限 64 个端口）。
 pub fn probe_ports(host: Option<&str>, ports: &[u16], list_listening: bool) -> Value {
     let mut tcp_checks = Vec::new();
     let target_host = host.unwrap_or("127.0.0.1");
-    for &port in ports {
+    let capped_ports = &ports[..ports.len().min(MAX_PROBE_PORTS)];
+    for &port in capped_ports {
         let addr_str = format!("{target_host}:{port}");
         let start = Instant::now();
         let status = match addr_str.parse::<SocketAddr>() {

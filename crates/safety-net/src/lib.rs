@@ -135,11 +135,20 @@ pub fn dispatch_tool(name: &str, args: &Value, cfg: &SafetyNetConfig) -> Value {
 /// 评估来自 ZhuYe `HookEngine` 的 `PreToolUse` 事件 JSON。
 pub fn evaluate_pre_tool_hook(raw: &str, cfg: &SafetyNetConfig) -> Value {
     let mode = cfg.safety_mode();
-    if mode == SafetyMode::Off || raw.trim().is_empty() {
+    if mode == SafetyMode::Off {
         return json!({ "decision": "allow" });
     }
+    if raw.trim().is_empty() {
+        return json!({
+            "decision": if mode == SafetyMode::Strict { "deny" } else { "ask" },
+            "reason": "[safety-net] PreToolUse 载荷为空，无法完成安全校验"
+        });
+    }
     let Ok(ev) = serde_json::from_str::<Value>(raw) else {
-        return json!({ "decision": "allow" });
+        return json!({
+            "decision": if mode == SafetyMode::Strict { "deny" } else { "ask" },
+            "reason": "[safety-net] PreToolUse 载荷 JSON 解析失败，无法完成安全校验"
+        });
     };
     let tool = ev
         .get("tool")
@@ -435,5 +444,29 @@ mod tests {
                 .iter()
                 .any(|h| h.rule_id == "custom.rule")
         );
+    }
+
+    #[test]
+    fn fails_closed_on_malformed_hook_json_and_marks_deep_nesting_obfuscated() {
+        let std_cfg = default_cfg();
+        assert_eq!(
+            evaluate_pre_tool_hook("{bad", &std_cfg)["decision"],
+            json!("ask")
+        );
+        let strict_cfg = SafetyNetConfig {
+            mode: "strict".to_string(),
+            ..default_cfg()
+        };
+        assert_eq!(
+            evaluate_pre_tool_hook("{bad", &strict_cfg)["decision"],
+            json!("deny")
+        );
+
+        let mut deep = "echo ok".to_string();
+        for _ in 0..10 {
+            deep = format!("echo $({deep})");
+        }
+        let cmds = parser::parse_shell_commands(&deep);
+        assert!(cmds.iter().any(|c| c.obfuscated), "{cmds:?}");
     }
 }

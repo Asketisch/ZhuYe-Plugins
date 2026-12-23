@@ -19,5 +19,6 @@
 name = "web-search"
 version = "0.1.0"
 description = "web_search 工具(Brave Search API):Web 搜索,默认开启;可整体禁用或仅对 LLM 隐藏"
+license = "Apache-2.0"
 keywords = ["web-search", "search", "brave", "gated"]
 commands = "./commands"

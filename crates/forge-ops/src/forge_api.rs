@@ -1,17 +1,31 @@
 //! GitHub REST v3 与 GitLab REST v4 客户端封装。
 
+use std::net::SocketAddr;
 use std::time::Duration;
 
+use reqwest::redirect::Policy;
 use reqwest::{Client, header};
 use serde_json::{Value, json};
-use url::form_urlencoded;
+use url::{Url, form_urlencoded};
 
 use crate::config::ForgeConfig;
 
-fn build_client(timeout_ms: u64) -> Result<Client, String> {
-    Client::builder()
+fn build_client(
+    timeout_ms: u64,
+    base_url: &str,
+    pinned_addrs: &[SocketAddr],
+) -> Result<Client, String> {
+    let mut builder = Client::builder()
         .timeout(Duration::from_millis(timeout_ms))
-        .user_agent("zhuye-forge-ops/0.1.0")
+        .redirect(Policy::none())
+        .user_agent("zhuye-forge-ops/0.1.0");
+    if !pinned_addrs.is_empty()
+        && let Ok(parsed) = Url::parse(base_url)
+        && let Some(domain) = parsed.host_str()
+    {
+        builder = builder.resolve_to_addrs(domain, pinned_addrs);
+    }
+    builder
         .build()
         .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))
 }
@@ -21,6 +35,7 @@ async fn get_json(
     url: &str,
     bearer_token: Option<&str>,
     gitlab_token: Option<&str>,
+    provider: &str,
 ) -> Result<Value, String> {
     let mut req = client.get(url).header(header::ACCEPT, "application/json");
     if let Some(tok) = bearer_token {
@@ -34,13 +49,35 @@ async fn get_json(
         .await
         .map_err(|e| format!("请求 `{url}` 失败: {e}"))?;
     let status = resp.status();
+    if status.is_redirection() {
+        return Err(format!(
+            "安全限制：Forge API 返回重定向 HTTP {status}，已拒绝跟随以防访问令牌泄露"
+        ));
+    }
     let text = resp
         .text()
         .await
         .map_err(|e| format!("读取响应体失败: {e}"))?;
     if !status.is_success() {
         let preview: String = text.chars().take(400).collect();
-        return Err(format!("Forge API 返回 HTTP {status}: {preview}"));
+        let auth_hint = if matches!(status.as_u16(), 401 | 403)
+            && bearer_token.is_none()
+            && gitlab_token.is_none()
+        {
+            let key = if provider == "gitlab" {
+                "gitlab_token"
+            } else {
+                "github_token"
+            };
+            format!(
+                "（提示：未检测到令牌；ZhuYe 宿主托管 MCP 默认清理环境变量，请在 [plugins.config.forge-ops] 配置 `{key}`）"
+            )
+        } else {
+            String::new()
+        };
+        return Err(format!(
+            "Forge API 返回 HTTP {status}: {preview}{auth_hint}"
+        ));
     }
     serde_json::from_str(&text).map_err(|e| format!("解析 Forge JSON 失败: {e}"))
 }
@@ -52,11 +89,11 @@ pub async fn list_prs(
     state: &str,
     limit: usize,
 ) -> Result<Value, String> {
-    let client = build_client(cfg.timeout_ms)?;
+    let (base, addrs) = cfg.validate_api_base(provider).await?;
+    let client = build_client(cfg.timeout_ms, &base, &addrs)?;
     let lim = limit.clamp(1, 100);
     if provider == "gitlab" {
         let encoded: String = form_urlencoded::byte_serialize(repo.as_bytes()).collect();
-        let base = cfg.gitlab_api_base.trim_end_matches('/');
         let gl_state = match state {
             "open" | "opened" => "opened",
             "closed" => "closed",
@@ -65,7 +102,14 @@ pub async fn list_prs(
         };
         let url =
             format!("{base}/projects/{encoded}/merge_requests?state={gl_state}&per_page={lim}");
-        let raw = get_json(&client, &url, None, cfg.effective_gitlab_token().as_deref()).await?;
+        let raw = get_json(
+            &client,
+            &url,
+            None,
+            cfg.effective_gitlab_token().as_deref(),
+            provider,
+        )
+        .await?;
         let items: Vec<Value> = raw
             .as_array()
             .into_iter()
@@ -88,14 +132,20 @@ pub async fn list_prs(
         );
     }
 
-    let base = cfg.github_api_base.trim_end_matches('/');
     let gh_state = match state {
         "closed" => "closed",
         "all" => "all",
         _ => "open",
     };
     let url = format!("{base}/repos/{repo}/pulls?state={gh_state}&per_page={lim}");
-    let raw = get_json(&client, &url, cfg.effective_github_token().as_deref(), None).await?;
+    let raw = get_json(
+        &client,
+        &url,
+        cfg.effective_github_token().as_deref(),
+        None,
+        provider,
+    )
+    .await?;
     let items: Vec<Value> = raw
         .as_array()
         .into_iter()
@@ -122,16 +172,17 @@ pub async fn inspect_pr(
     repo: &str,
     number: u64,
 ) -> Result<Value, String> {
-    let client = build_client(cfg.timeout_ms)?;
+    let (base, addrs) = cfg.validate_api_base(provider).await?;
+    let client = build_client(cfg.timeout_ms, &base, &addrs)?;
     if provider == "gitlab" {
         let encoded: String = form_urlencoded::byte_serialize(repo.as_bytes()).collect();
-        let base = cfg.gitlab_api_base.trim_end_matches('/');
         let tok = cfg.effective_gitlab_token();
         let mr = get_json(
             &client,
             &format!("{base}/projects/{encoded}/merge_requests/{number}"),
             None,
             tok.as_deref(),
+            provider,
         )
         .await?;
         let changes = get_json(
@@ -139,6 +190,7 @@ pub async fn inspect_pr(
             &format!("{base}/projects/{encoded}/merge_requests/{number}/changes"),
             None,
             tok.as_deref(),
+            provider,
         )
         .await
         .unwrap_or_else(|_| json!({}));
@@ -168,13 +220,13 @@ pub async fn inspect_pr(
         }));
     }
 
-    let base = cfg.github_api_base.trim_end_matches('/');
     let tok = cfg.effective_github_token();
     let pr = get_json(
         &client,
         &format!("{base}/repos/{repo}/pulls/{number}"),
         tok.as_deref(),
         None,
+        provider,
     )
     .await?;
     let files_raw = get_json(
@@ -182,6 +234,7 @@ pub async fn inspect_pr(
         &format!("{base}/repos/{repo}/pulls/{number}/files?per_page=100"),
         tok.as_deref(),
         None,
+        provider,
     )
     .await
     .unwrap_or_else(|_| json!([]));
@@ -223,11 +276,11 @@ pub async fn list_issues(
     labels: Option<&str>,
     limit: usize,
 ) -> Result<Value, String> {
-    let client = build_client(cfg.timeout_ms)?;
+    let (base, addrs) = cfg.validate_api_base(provider).await?;
+    let client = build_client(cfg.timeout_ms, &base, &addrs)?;
     let lim = limit.clamp(1, 100);
     if provider == "gitlab" {
         let encoded: String = form_urlencoded::byte_serialize(repo.as_bytes()).collect();
-        let base = cfg.gitlab_api_base.trim_end_matches('/');
         let gl_state = if state == "closed" {
             "closed"
         } else {
@@ -238,7 +291,14 @@ pub async fn list_issues(
             let enc_l: String = form_urlencoded::byte_serialize(l.as_bytes()).collect();
             url.push_str(&format!("&labels={enc_l}"));
         }
-        let raw = get_json(&client, &url, None, cfg.effective_gitlab_token().as_deref()).await?;
+        let raw = get_json(
+            &client,
+            &url,
+            None,
+            cfg.effective_gitlab_token().as_deref(),
+            provider,
+        )
+        .await?;
         let items: Vec<Value> = raw
             .as_array()
             .into_iter()
@@ -259,7 +319,6 @@ pub async fn list_issues(
         );
     }
 
-    let base = cfg.github_api_base.trim_end_matches('/');
     let gh_state = match state {
         "closed" => "closed",
         "all" => "all",
@@ -270,7 +329,14 @@ pub async fn list_issues(
         let enc_l: String = form_urlencoded::byte_serialize(l.as_bytes()).collect();
         url.push_str(&format!("&labels={enc_l}"));
     }
-    let raw = get_json(&client, &url, cfg.effective_github_token().as_deref(), None).await?;
+    let raw = get_json(
+        &client,
+        &url,
+        cfg.effective_github_token().as_deref(),
+        None,
+        provider,
+    )
+    .await?;
     let items: Vec<Value> = raw
         .as_array()
         .into_iter()
@@ -303,17 +369,24 @@ pub async fn list_ci_runs(
     branch: Option<&str>,
     limit: usize,
 ) -> Result<Value, String> {
-    let client = build_client(cfg.timeout_ms)?;
+    let (base, addrs) = cfg.validate_api_base(provider).await?;
+    let client = build_client(cfg.timeout_ms, &base, &addrs)?;
     let lim = limit.clamp(1, 50);
     if provider == "gitlab" {
         let encoded: String = form_urlencoded::byte_serialize(repo.as_bytes()).collect();
-        let base = cfg.gitlab_api_base.trim_end_matches('/');
         let mut url = format!("{base}/projects/{encoded}/pipelines?per_page={lim}");
         if let Some(b) = branch.filter(|s| !s.trim().is_empty()) {
             let enc_b: String = form_urlencoded::byte_serialize(b.as_bytes()).collect();
             url.push_str(&format!("&ref={enc_b}"));
         }
-        let raw = get_json(&client, &url, None, cfg.effective_gitlab_token().as_deref()).await?;
+        let raw = get_json(
+            &client,
+            &url,
+            None,
+            cfg.effective_gitlab_token().as_deref(),
+            provider,
+        )
+        .await?;
         let runs: Vec<Value> = raw
             .as_array()
             .into_iter()
@@ -333,13 +406,19 @@ pub async fn list_ci_runs(
         );
     }
 
-    let base = cfg.github_api_base.trim_end_matches('/');
     let mut url = format!("{base}/repos/{repo}/actions/runs?per_page={lim}");
     if let Some(b) = branch.filter(|s| !s.trim().is_empty()) {
         let enc_b: String = form_urlencoded::byte_serialize(b.as_bytes()).collect();
         url.push_str(&format!("&branch={enc_b}"));
     }
-    let raw = get_json(&client, &url, cfg.effective_github_token().as_deref(), None).await?;
+    let raw = get_json(
+        &client,
+        &url,
+        cfg.effective_github_token().as_deref(),
+        None,
+        provider,
+    )
+    .await?;
     let runs: Vec<Value> = raw["workflow_runs"]
         .as_array()
         .into_iter()
@@ -366,6 +445,49 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
+
+    #[tokio::test]
+    async fn rejects_custom_api_base_without_opt_in_and_rejects_redirects() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/repos/demo/app/pulls"))
+            .respond_with(
+                ResponseTemplate::new(302).insert_header("Location", "http://127.0.0.1:9/leak"),
+            )
+            .mount(&server)
+            .await;
+
+        let default_cfg = ForgeConfig {
+            github_api_base: server.uri(),
+            ..Default::default()
+        };
+        let err = list_prs(&default_cfg, "github", "demo/app", "open", 5)
+            .await
+            .unwrap_err();
+        assert!(err.contains("allow_custom_api_base"), "{err}");
+
+        let http_err = ForgeConfig {
+            github_api_base: "http://ghe.example.com/api/v3".to_string(),
+            allow_custom_api_base: true,
+            ..Default::default()
+        }
+        .validate_api_base("github")
+        .await
+        .unwrap_err();
+        assert!(http_err.contains("https"), "{http_err}");
+
+        let opt_in = ForgeConfig {
+            github_api_base: server.uri(),
+            allow_custom_api_base: true,
+            allow_private_networks: true,
+            github_token: "tok_secret".to_string(),
+            ..Default::default()
+        };
+        let redir_err = list_prs(&opt_in, "github", "demo/app", "open", 5)
+            .await
+            .unwrap_err();
+        assert!(redir_err.contains("重定向"), "{redir_err}");
+    }
 
     #[tokio::test]
     async fn lists_github_prs_and_ci_runs_against_mock() {
@@ -408,6 +530,8 @@ mod tests {
 
         let cfg = ForgeConfig {
             github_api_base: server.uri(),
+            allow_custom_api_base: true,
+            allow_private_networks: true,
             ..Default::default()
         };
         let prs = list_prs(&cfg, "github", "demo/app", "open", 10)

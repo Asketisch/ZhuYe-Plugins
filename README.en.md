@@ -3,7 +3,7 @@
 <p align="center"><a href="README.md">中文</a> · <b>English</b></p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License: MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue?style=flat-square" alt="License: MIT / Apache-2.0"></a>
   <a href="https://github.com/Asketisch/ZhuYe-Plugins/actions/workflows/ci.yml"><img src="https://github.com/Asketisch/ZhuYe-Plugins/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
 </p>
 
@@ -134,7 +134,7 @@ zhuye plugin enable kms@inline
 
 ## 3. Engine-Bundled / Gated Metadata (No Separate Download)
 
-These **8** directory-backed bundled plugins compile directly into `ZhuYe` and `ZhuYe-Desktop` (alongside 15 directory-less `BUNDLED_PLUGIN_DEFAULTS` entries for a total of 23 bundled plugins). Control them via `[plugins].profile` (`standard` / `pure`) or `zhuye plugin enable/disable`.
+These **8** directory-backed bundled plugins compile directly into `ZhuYe` and `ZhuYe-Desktop` (alongside **16** directory-less `BUNDLED_PLUGIN_DEFAULTS` entries including `notes-recall`, for a total of **24** bundled plugins). Control them via `[plugins].profile` (`standard` / `pure`) or `zhuye plugin enable/disable`.
 
 <!-- BEGIN:PLUGINS_BUILTIN_EN -->
 | Plugin | Default | Hosts | Upstream Source | Purpose |
@@ -142,11 +142,11 @@ These **8** directory-backed bundled plugins compile directly into `ZhuYe` and `
 | [`web-search`](plugins/web-search/README.en.md) | **On** | CLI, Desktop | `crates/abilities/tools/src/builtins/web/web_search.rs` | The `web_search` tool (Brave API). **Gated, on by default**; disable removes the tool from the registry (unlike `[active].disallowed_tools`, which only hides it) |
 | [`notebook`](plugins/notebook/README.en.md) | **On** | CLI, Desktop | `crates/abilities/tools/src/builtins/fs/notebook_edit.rs` | The `notebook_edit` tool (Jupyter cell editing). **Gated, on by default** |
 | [`smart-switch`](plugins/smart-switch/README.en.md) | **On** | CLI, Desktop | `crates/abilities/llm/src/smart_switch.rs` | Smart-switch orchestrator: periodically polls balance/plan APIs for credentials declaring `check_via` (default 5 min), proactively cools down exhausted credentials, clears cooldown on top-up recovery, and emits `Routing{group_drained}` when a group drains. **Gated, on by default** |
-| [`goal-queue`](plugins/goal-queue/README.en.md) | Off | CLI, Desktop | `crates/orchestration/goal` | FIFO queue mode: enabling registers the `queue` tool and starts the queue driver (**gated, off by default**; standard self-verified goal loop lives in the default-ON `goal-mode` plugin) |
+| [`goal-queue`](plugins/goal-queue/README.en.md) | Off | CLI, Desktop | `crates/orchestration/goal, crates/integrations/stream/src/queue.rs, crates/runtime/session/src/extensions.rs` | FIFO queue mode: enabling registers the `queue` tool and starts the queue driver (**gated, off by default**; standard self-verified goal loop lives in the default-ON `goal-mode` plugin) |
 | [`verify-hooks`](plugins/verify-hooks/README.en.md) | Off | CLI, Desktop | `crates/abilities/hooks/src/builtins` | Plugin enable path for the `verification` / `test_runner` hook pair. **Gated, off by default** (dual path: equivalent to listing them in config `[hooks] enabled`) |
-| [`lsp`](plugins/lsp/README.en.md) | Off | CLI, Desktop | `crates/integrations/lsp` | **Coarse switch** and docs for the LSP integration: activation is always driven by `[lsp_servers]` config; disable turns it fully off. **Gated** |
+| [`lsp`](plugins/lsp/README.en.md) | Off | CLI, Desktop | `crates/integrations/lsp` | **Coarse switch** and docs for the LSP integration: active whenever `[lsp_servers]` is configured (no-op otherwise); `disable` turns it fully off. **Gated** |
 | [`model-routing`](plugins/model-routing/README.en.md) | **On** | CLI, Desktop | `crates/integrations/model-routing` | Model auto-routing plugin: `TierRouter` heuristic tiering with hysteresis, `effort` mapping, `fallbacks` downgrade, quota cooldown and `models.dev` background refresh (**in-process RuntimePlugin, on by default, hot-reloadable**) |
-| [`background-watch`](plugins/background-watch/plugin.toml) | **On** | CLI, Desktop | `crates/resources/plugin/src/background_watch.rs` | Event-driven background process watcher: `background_wait` / `background_kill` tools, anti-polling hook, and idle completion auto-wake (**in-process RuntimePlugin, on by default, hot-reloadable**) |
+| [`background-watch`](plugins/background-watch/README.en.md) | **On** | CLI, Desktop | `crates/resources/plugin/src/background_watch.rs` | Event-driven background process watcher: `background_wait` / `background_kill` tools, anti-polling hook, and idle completion auto-wake (**in-process RuntimePlugin, on by default, hot-reloadable**) |
 <!-- END:PLUGINS_BUILTIN_EN -->
 
 ## Building & Packaging from Source

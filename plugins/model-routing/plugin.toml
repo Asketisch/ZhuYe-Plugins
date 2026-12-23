@@ -1,6 +1,7 @@
 name = "model-routing"
 version = "0.1.0"
 description = "自动切换模型插件：TierRouter 启发式分级、effort 档位路由、跨模型 fallbacks 降级、配额冷却与 models.dev 后台刷新"
+license = "Apache-2.0"
 commands = "./commands"
 
 [author]

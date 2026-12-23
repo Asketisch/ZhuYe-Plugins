@@ -15,5 +15,6 @@
 name = "lsp"
 version = "0.1.0"
 description = "语言服务器集成(lsp 工具:定义/引用/诊断/hover):配置驱动激活,插件承载整体开关与文档"
+license = "Apache-2.0"
 keywords = ["lsp", "language-server", "gated"]
 commands = "./commands"

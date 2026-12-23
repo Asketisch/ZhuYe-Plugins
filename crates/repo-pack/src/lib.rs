@@ -18,12 +18,19 @@ use zhuye_plugin_mcp::{
 use crate::config::RepoPackConfig;
 
 static SECRET_KV_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?im)^(\s*["']?[A-Za-z0-9_.-]*(?:api_key|token|secret|password)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["'])([^"'\r\n]+)(["'])"#)
+    Regex::new(r#"(?im)^(\s*(?:export\s+)?["']?[A-Za-z0-9_.-]*(?:api_key|apikey|token|secret|password|passwd|private_key)["']?\s*[:=]\s*)(?:(["'])([^"'\r\n]+)(["'])|([^\s#'"]+))"#)
         .expect("secret kv regex")
 });
 static KEY_TOK_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b")
+    Regex::new(r"\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|AKIA[0-9A-Z]{16})\b")
         .expect("token regex")
+});
+static PEM_BLOCK_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----")
+        .expect("pem regex")
+});
+static BEARER_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)(authorization\s*[:=]\s*bearer\s+)([^\s"',;]+)"#).expect("bearer regex")
 });
 
 #[derive(Debug, Clone, Serialize)]
@@ -154,8 +161,11 @@ pub fn dispatch_tool(name: &str, args: &Value, cfg: &RepoPackConfig) -> Value {
                     return err_text("插件配置已关闭 allow_write");
                 }
                 let full_rendered = render_bundle(&repo, &files, &fmt);
-                let target = Path::new(op);
-                if let Err(e) = atomic_write_bytes(target, full_rendered.as_bytes()) {
+                let target = match resolve_path(op, false) {
+                    Ok(p) => p,
+                    Err(e) => return err_text(e),
+                };
+                if let Err(e) = atomic_write_bytes(&target, full_rendered.as_bytes()) {
                     return err_text(e);
                 }
                 return ok_json(&json!({
@@ -348,8 +358,17 @@ fn compress_source(raw: &str) -> String {
 }
 
 fn mask_secrets(raw: &str) -> String {
-    let s1 = SECRET_KV_RE.replace_all(raw, "${1}***REDACTED***${3}");
-    KEY_TOK_RE.replace_all(&s1, "***REDACTED***").into_owned()
+    let s0 = PEM_BLOCK_RE.replace_all(raw, "***REDACTED_PRIVATE_KEY***");
+    let s1 = BEARER_RE.replace_all(&s0, "${1}***REDACTED***");
+    let s2 = SECRET_KV_RE.replace_all(&s1, |caps: &regex::Captures<'_>| {
+        let prefix = &caps[1];
+        if let (Some(q1), Some(q2)) = (caps.get(2), caps.get(4)) {
+            format!("{prefix}{}***REDACTED***{}", q1.as_str(), q2.as_str())
+        } else {
+            format!("{prefix}***REDACTED***")
+        }
+    });
+    KEY_TOK_RE.replace_all(&s2, "***REDACTED***").into_owned()
 }
 
 fn build_globset(patterns: &[String]) -> Result<GlobSet, String> {
@@ -385,5 +404,35 @@ mod tests {
 
         let xml = render_bundle(dir.path(), &files, "xml");
         assert!(xml.contains("<file path=\"app.rs\""));
+    }
+
+    #[test]
+    fn masks_pem_unquoted_kv_bearer_and_excludes_secret_files() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join(".env"), "API_KEY=plain_env_secret\n").unwrap();
+        std::fs::write(dir.path().join(".env.prod"), "SECRET=prod_val\n").unwrap();
+        std::fs::write(dir.path().join("priv.pem"), "pemdata").unwrap();
+        std::fs::write(dir.path().join("tls.key"), "keydata").unwrap();
+        std::fs::write(
+            dir.path().join("notes.txt"),
+            concat!(
+                "API_KEY=unquoted_secret_123\n",
+                "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\n",
+                "glpat-1234567890abcdefghijkl\n",
+                "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAK\n-----END RSA PRIVATE KEY-----\n"
+            ),
+        )
+        .unwrap();
+
+        let cfg = RepoPackConfig::default();
+        let files = collect_files(dir.path(), &[], &cfg, false).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "notes.txt");
+        let content = &files[0].content;
+        assert!(!content.contains("unquoted_secret_123"), "{content}");
+        assert!(!content.contains("eyJhbGciOiJIUzI1NiJ9"), "{content}");
+        assert!(!content.contains("glpat-1234567890"), "{content}");
+        assert!(!content.contains("MIIEowIBAAK"), "{content}");
+        assert!(content.contains("***REDACTED_PRIVATE_KEY***"), "{content}");
     }
 }

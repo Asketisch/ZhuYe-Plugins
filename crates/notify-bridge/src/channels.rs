@@ -89,6 +89,9 @@ fn is_private_v6(ip: Ipv6Addr) -> bool {
         || (seg[0] & 0xffc0) == 0xfe80
 }
 
+/// HTTP 通知请求超时（秒），必须严格小于 `plugins/notify-bridge/hooks/hooks.json` 的 `timeout`（10s）。
+pub const HTTP_TIMEOUT_SECS: u64 = 7;
+
 /// 向全部已配置渠道（或 `target_channels` 子集）发送通知。
 pub async fn send_notifications(
     cfg: &NotifyConfig,
@@ -98,7 +101,7 @@ pub async fn send_notifications(
     target_channels: Option<&[String]>,
 ) -> Vec<Value> {
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(HTTP_TIMEOUT_SECS))
         .redirect(Policy::none())
         .build()
         .unwrap_or_default();
@@ -248,7 +251,7 @@ async fn post_json(
         }
         Some(
             reqwest::Client::builder()
-                .timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(HTTP_TIMEOUT_SECS))
                 .redirect(Policy::none())
                 .resolve_to_addrs(domain, &addrs)
                 .build()
@@ -304,5 +307,23 @@ fn send_desktop_notification(title: &str, message: &str) -> Result<(), String> {
         }
     } else {
         Err("当前平台暂不支持免依赖原生桌面弹窗，请配置 IM Webhook 渠道".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn http_timeout_stays_below_hooks_json_timeout() {
+        let raw = include_str!("../../../plugins/notify-bridge/hooks/hooks.json");
+        let parsed: Value = serde_json::from_str(raw).unwrap();
+        let timeout_secs = parsed["hooks"]["TurnSettled"][0]["hooks"][0]["timeout"]
+            .as_u64()
+            .expect("TurnSettled timeout");
+        assert!(
+            HTTP_TIMEOUT_SECS < timeout_secs,
+            "HTTP_TIMEOUT_SECS={HTTP_TIMEOUT_SECS} must be < hooks.json timeout={timeout_secs}"
+        );
     }
 }

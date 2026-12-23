@@ -237,72 +237,42 @@ async fn execute_http(
     vars: &BTreeMap<String, String>,
     follow_redirects: bool,
 ) -> Result<Value, String> {
-    let url = validate_target_url(raw_url, cfg.allow_private_networks).await?;
-    let method = Method::from_bytes(method_str.as_bytes())
+    let initial_method = Method::from_bytes(method_str.as_bytes())
         .map_err(|e| format!("无效 HTTP 方法 `{method_str}`: {e}"))?;
 
-    let policy = if follow_redirects {
-        Policy::limited(5)
-    } else {
-        Policy::none()
-    };
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(cfg.timeout_secs))
-        .redirect(policy)
-        .user_agent(&cfg.default_user_agent)
-        .build()
-        .map_err(|e| format!("构造 HTTP 客户端失败: {e}"))?;
-
-    let mut req = client.request(method.clone(), url.clone());
-    if let Some(q) = query_obj {
-        let pairs: Vec<(String, String)> = q
-            .iter()
-            .map(|(k, v)| {
-                let raw = v
-                    .as_str()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| v.to_string());
-                (k.clone(), interpolate_vars(&raw, vars))
-            })
-            .collect();
-        req = req.query(&pairs);
-    }
+    let mut base_headers: Vec<(String, String)> = Vec::new();
     if let Some(hdrs) = headers_obj {
         for (k, v) in hdrs {
             let raw = v
                 .as_str()
                 .map(str::to_string)
                 .unwrap_or_else(|| v.to_string());
-            req = req.header(k, interpolate_vars(&raw, vars));
+            base_headers.push((k.clone(), interpolate_vars(&raw, vars)));
         }
     }
 
+    let mut current_method = if graphql.is_some() && initial_method == Method::GET {
+        Method::POST
+    } else {
+        initial_method
+    };
+    let mut current_content_type: Option<&'static str> = None;
+    let mut current_body: Option<String> = None;
     let mut payload_bytes_for_hmac = Vec::new();
     if let Some(gql) = graphql {
-        let mut effective = if method == Method::GET {
-            Method::POST
-        } else {
-            method
-        };
-        if effective == Method::GET {
-            effective = Method::POST;
-        }
-        req = client.request(effective, url.clone());
         let body_str = serde_json::to_string(gql).map_err(|e| e.to_string())?;
         payload_bytes_for_hmac = body_str.as_bytes().to_vec();
-        req = req
-            .header("Content-Type", "application/json")
-            .body(body_str);
+        current_content_type = Some("application/json");
+        current_body = Some(body_str);
     } else if let Some(bj) = body_json {
         let body_str =
             interpolate_vars(&serde_json::to_string(bj).map_err(|e| e.to_string())?, vars);
         payload_bytes_for_hmac = body_str.as_bytes().to_vec();
-        req = req
-            .header("Content-Type", "application/json")
-            .body(body_str);
+        current_content_type = Some("application/json");
+        current_body = Some(body_str);
     } else if let Some(bt) = body_text {
         payload_bytes_for_hmac = bt.as_bytes().to_vec();
-        req = req.body(bt.to_string());
+        current_body = Some(bt.to_string());
     }
 
     if let Some(a) = auth {
@@ -314,7 +284,10 @@ async fn execute_http(
         match kind.as_str() {
             "bearer" => {
                 let tok = a.get("token").and_then(Value::as_str).unwrap_or("");
-                req = req.bearer_auth(interpolate_vars(tok, vars));
+                base_headers.push((
+                    "Authorization".to_string(),
+                    format!("Bearer {}", interpolate_vars(tok, vars)),
+                ));
             }
             "basic" => {
                 let u = a.get("username").and_then(Value::as_str).unwrap_or("");
@@ -325,7 +298,7 @@ async fn execute_http(
                     interpolate_vars(p, vars)
                 );
                 let encoded = base64::engine::general_purpose::STANDARD.encode(creds.as_bytes());
-                req = req.header("Authorization", format!("Basic {encoded}"));
+                base_headers.push(("Authorization".to_string(), format!("Basic {encoded}")));
             }
             "hmac_sha256" => {
                 let sec = a.get("secret").and_then(Value::as_str).unwrap_or("");
@@ -338,17 +311,116 @@ async fn execute_http(
                     .map_err(|e| format!("初始化 HMAC 密钥失败: {e}"))?;
                 mac.update(&payload_bytes_for_hmac);
                 let sig = hex::encode(mac.finalize().into_bytes());
-                req = req.header(hdr, format!("sha256={sig}"));
+                base_headers.push((hdr.to_string(), format!("sha256={sig}")));
             }
             other => return Err(format!("不支持的 auth.type: `{other}`")),
         }
     }
 
+    let query_pairs: Vec<(String, String)> = query_obj
+        .map(|q| {
+            q.iter()
+                .map(|(k, v)| {
+                    let raw = v
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| v.to_string());
+                    (k.clone(), interpolate_vars(&raw, vars))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut current_url_str = raw_url.to_string();
+    let mut initial_origin: Option<(String, String, Option<u16>)> = None;
+    let mut is_first_hop = true;
+    let max_hops = if follow_redirects { 5 } else { 0 };
     let started = Instant::now();
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| format!("HTTP 请求失败: {e}"))?;
+    let resp = {
+        let mut hop = 0usize;
+        loop {
+            let (url, pinned_addrs) =
+                validate_target_url(&current_url_str, cfg.allow_private_networks).await?;
+            let origin = (
+                url.scheme().to_string(),
+                url.host_str().unwrap_or("").to_ascii_lowercase(),
+                url.port_or_known_default(),
+            );
+            let same_origin = match &initial_origin {
+                None => {
+                    initial_origin = Some(origin);
+                    true
+                }
+                Some(orig) => *orig == origin,
+            };
+            let mut builder = reqwest::Client::builder()
+                .timeout(Duration::from_secs(cfg.timeout_secs))
+                .redirect(Policy::none())
+                .user_agent(&cfg.default_user_agent);
+            if !pinned_addrs.is_empty()
+                && let Some(domain) = url.host_str()
+            {
+                builder = builder.resolve_to_addrs(domain, &pinned_addrs);
+            }
+            let client = builder
+                .build()
+                .map_err(|e| format!("构造 HTTP 客户端失败: {e}"))?;
+
+            let mut req = client.request(current_method.clone(), url.clone());
+            if is_first_hop && !query_pairs.is_empty() {
+                req = req.query(&query_pairs);
+            }
+            for (k, v) in &base_headers {
+                if !same_origin
+                    && matches!(
+                        k.to_ascii_lowercase().as_str(),
+                        "authorization" | "proxy-authorization" | "cookie"
+                    )
+                {
+                    continue;
+                }
+                req = req.header(k.as_str(), v.as_str());
+            }
+            if let Some(body) = &current_body {
+                if let Some(ct) = current_content_type {
+                    req = req.header("Content-Type", ct);
+                }
+                req = req.body(body.clone());
+            }
+
+            let resp = req
+                .send()
+                .await
+                .map_err(|e| format!("HTTP 请求失败: {e}"))?;
+            let status_code = resp.status().as_u16();
+            if follow_redirects
+                && matches!(status_code, 301 | 302 | 303 | 307 | 308)
+                && let Some(loc_raw) = resp.headers().get(reqwest::header::LOCATION)
+            {
+                if hop >= max_hops {
+                    return Err(format!("重定向次数超过上限（{max_hops}）"));
+                }
+                let loc = loc_raw
+                    .to_str()
+                    .map_err(|_| "重定向 Location 头包含非法 UTF-8".to_string())?;
+                let next_url = url
+                    .join(loc)
+                    .map_err(|e| format!("无效重定向 Location `{loc}`: {e}"))?;
+                if status_code == 303
+                    || (matches!(status_code, 301 | 302) && current_method == Method::POST)
+                {
+                    current_method = Method::GET;
+                    current_body = None;
+                    current_content_type = None;
+                }
+                current_url_str = next_url.to_string();
+                is_first_hop = false;
+                hop += 1;
+                continue;
+            }
+            break resp;
+        }
+    };
     let elapsed_ms = started.elapsed().as_millis() as u64;
     let status = resp.status().as_u16();
     let final_url = resp.url().to_string();
@@ -675,5 +747,71 @@ mod tests {
             &mut diffs,
         );
         assert_eq!(diffs.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn blocks_ssrf_edge_cases_and_strips_sensitive_headers_on_cross_origin_redirect() {
+        assert!(
+            validate_target_url("http://240.0.0.1/", false)
+                .await
+                .is_err()
+        );
+        assert!(
+            validate_target_url("http://localhost./", false)
+                .await
+                .is_err()
+        );
+        assert!(
+            validate_target_url("http://[::ffff:169.254.169.254]/latest/meta-data", false)
+                .await
+                .is_err()
+        );
+
+        let origin_b = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/dest"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ok": true })))
+            .mount(&origin_b)
+            .await;
+
+        let origin_a = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/start"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("Location", format!("{}/dest", origin_b.uri())),
+            )
+            .mount(&origin_a)
+            .await;
+
+        let cfg = ApiConfig {
+            allow_private_networks: true,
+            ..Default::default()
+        };
+        let mut hdrs = serde_json::Map::new();
+        hdrs.insert("Cookie".to_string(), json!("sid=secret"));
+        let res = execute_http(
+            &cfg,
+            &format!("{}/start", origin_a.uri()),
+            "POST",
+            Some(&hdrs),
+            None,
+            Some(&json!({"hello": "world"})),
+            None,
+            None,
+            Some(&json!({"type": "bearer", "token": "tok_secret"})),
+            &BTreeMap::new(),
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(res["status"], json!(200));
+
+        let received = origin_b.received_requests().await.unwrap();
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].method.as_str(), "GET");
+        assert!(received[0].body.is_empty());
+        assert!(received[0].headers.get("authorization").is_none());
+        assert!(received[0].headers.get("cookie").is_none());
     }
 }
