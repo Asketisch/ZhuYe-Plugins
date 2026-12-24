@@ -125,10 +125,10 @@ pub async fn detect() -> TailscaleStatus {
     }
 }
 
-/// 返回本机服务运行与连接指引（附可选 HTTPS PWA 代理命令）。
+/// 返回本机服务运行与连接指引（附可选 HTTPS PWA 代理安全前提）。
 pub async fn daemon_command_preview() -> String {
     format!(
-        "tailscale up && listen <tailscale-ip>:{p} (optional HTTPS PWA: tailscale serve --bg {p})",
+        "tailscale up && listen <tailscale-ip>:{p} (optional HTTPS PWA with auth_token set & not same-user-plus-token: tailscale serve --bg {p})",
         p = DEFAULT_DAEMON_PORT
     )
 }

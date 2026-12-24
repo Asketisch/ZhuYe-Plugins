@@ -11,16 +11,22 @@ use crate::tailscale::whois::{is_tailscale_or_loopback_ip, verify_same_user_peer
 /// 移动端浏览器同源会话 Cookie 名。
 pub const MOBILE_AUTH_COOKIE: &str = "zhuye_mobile_auth";
 
-/// 恒定时间字节串比对，防止计时侧信道。
+/// 恒定时间字节串比对：先经 SHA-256 映射为固定 32 字节摘要，消除长度相关的计时侧信道。
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
+    use sha2::{Digest, Sha256};
+    let da = Sha256::digest(a);
+    let db = Sha256::digest(b);
     let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
+    for (&x, &y) in da.iter().zip(db.iter()) {
         diff |= x ^ y;
     }
     diff == 0
+}
+
+/// 判定当前请求是否需要拉取本机 Tailscale 身份供网段/WHOIS 鉴权使用。
+/// 非回环请求（含 `/v1/identity`）一律拉取，避免 `SameUserAuto`/`SameUserPlusToken` 误拒 403。
+pub fn should_fetch_tailscale(peer_ip: IpAddr) -> bool {
+    !peer_ip.is_loopback()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,11 +176,29 @@ pub fn verify_same_origin(headers: &[(String, String)]) -> Result<(), &'static s
     Err("cross-origin request blocked (Origin/Host mismatch)")
 }
 
-/// 仅当请求来自本机回环（如 `tailscale serve` 反代）且带 `X-Forwarded-Proto: https` 时标记 Cookie `Secure`。
+/// 仅当请求来自本机回环（如 `tailscale serve` 反代）且首段 `X-Forwarded-Proto` 为 `https` 时标记 Cookie `Secure`。
 pub fn is_forwarded_https(peer_ip: IpAddr, headers: &[(String, String)]) -> bool {
     peer_ip.is_loopback()
-        && header_value(headers, "x-forwarded-proto")
-            .is_some_and(|v| v.trim().eq_ignore_ascii_case("https"))
+        && header_value(headers, "x-forwarded-proto").is_some_and(|v| {
+            v.split(',')
+                .next()
+                .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"))
+        })
+}
+
+/// 判断请求是否携带反向代理转发头（如 `tailscale serve` 反代至 `127.0.0.1`）。
+/// 绝不信任这些头做免口令身份放行；仅用于阻断“反代 loopback 冒充本机免检”。
+pub fn is_proxied_request(headers: &[(String, String)]) -> bool {
+    headers.iter().any(|(k, _)| {
+        k.eq_ignore_ascii_case("x-forwarded-for")
+            || k.eq_ignore_ascii_case("x-forwarded-proto")
+            || k.eq_ignore_ascii_case("x-forwarded-host")
+            || k.eq_ignore_ascii_case("x-real-ip")
+            || k.eq_ignore_ascii_case("forwarded")
+            || k.eq_ignore_ascii_case("tailscale-user-login")
+            || k.eq_ignore_ascii_case("tailscale-user-name")
+            || k.eq_ignore_ascii_case("tailscale-user-profile-pic")
+    })
 }
 
 pub fn build_auth_cookie(token: &str, secure: bool) -> String {
@@ -196,20 +220,7 @@ pub fn build_logout_cookie(secure: bool) -> String {
     format!("{MOBILE_AUTH_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{sec}")
 }
 
-/// 判断请求是否携带反向代理转发头（如 `tailscale serve` 反代至 `127.0.0.1`）。
-pub fn is_proxied_request(headers: &[(String, String)]) -> bool {
-    headers.iter().any(|(k, _)| {
-        k.eq_ignore_ascii_case("x-forwarded-for")
-            || k.eq_ignore_ascii_case("x-forwarded-proto")
-            || k.eq_ignore_ascii_case("x-real-ip")
-            || k.eq_ignore_ascii_case("forwarded")
-            || k.eq_ignore_ascii_case("tailscale-user-login")
-            || k.eq_ignore_ascii_case("tailscale-user-name")
-            || k.eq_ignore_ascii_case("tailscale-user-profile-pic")
-    })
-}
-
-/// 校验非 `TokenOnly` 模式的来源 IP 边界（Tailscale CGNAT/ULA 或 loopback）与 WHOIS 同账户。
+/// 校验非 `TokenOnly` 模式的来源 IP 边界（Tailscale CGNAT/ULA 或非反代 loopback）与 WHOIS 同账户。
 pub async fn check_network_boundary(
     peer_ip: IpAddr,
     headers: &[(String, String)],
@@ -228,7 +239,7 @@ pub async fn check_network_boundary(
     .await
 }
 
-/// 可注入 WHOIS 校验函数的网络边界检查，便于单元测试覆盖非回环/CGNAT 分支。
+/// 可注入 WHOIS 校验函数的网络边界检查，便于单元测试覆盖非回环/CGNAT 与反代分支。
 pub async fn check_network_boundary_with<F, Fut>(
     peer_ip: IpAddr,
     headers: &[(String, String)],
@@ -250,6 +261,8 @@ where
         ));
     }
     if peer_ip.is_loopback() {
+        // 修复原因：tailscale serve 等反代会把远端请求变成 127.0.0.1，
+        // 携带转发头时不得按本机免检放行，否则会绕过同账号 WHOIS 校验。
         if is_proxied_request(headers) {
             return match trust_mode {
                 TailscaleTrustMode::SameUserAuto if has_token => Ok(()),
@@ -331,7 +344,8 @@ where
     }
 
     if peer_ip.is_loopback() {
-        // 回环地址不得免鉴权（避免本机任意进程/其他用户未授权读写工作区）。
+        // 修复原因：本机回环不得免鉴权（避免本机任意进程/其他用户未授权读写共享工作区），
+        // 且与 ZhuYe-Plugins / ZhuYe-Mobile 提示文案保持一致；反代转发头已在上方拦截为 403。
         if !has_token {
             return AuthOutcome::Unauthorized(
                 "auth_token is required for loopback requests under same-user-auto",
@@ -358,7 +372,7 @@ where
     }
 }
 
-/// 静态网页外壳鉴权：网段/WHOIS 未通过仍返回 `Forbidden`；仅缺 Token 时放行纯静态登录壳。
+/// 静态网页外壳鉴权：网段/WHOIS/反代边界未通过仍返回 `Forbidden`；仅缺 Token 时放行纯静态登录壳。
 pub async fn authorize_web_shell(
     peer_ip: IpAddr,
     headers: &[(String, String)],

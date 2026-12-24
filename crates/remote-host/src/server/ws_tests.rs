@@ -267,43 +267,51 @@ async fn ws_reports_invalid_frames_and_broadcast_lag_explicitly() {
     let _ = ws.next().await; // plugins_configured
     let _ = ws.next().await; // session_configured
 
-    // M1: 无法解析的 Submission 必须回传 invalid_submission 错误事件。
+    // 无法解析的 Submission 必须回传 invalid_submission 错误事件。
     ws.send(Message::Text(r#"{"bad":"submission"}"#.into()))
         .await
         .unwrap();
     let bad_reply = tokio::time::timeout(Duration::from_secs(3), ws.next())
         .await
         .expect("invalid_submission timeout")
-        .expect("frame")
+        .expect("ws item")
         .expect("ok");
     assert!(
         bad_reply.to_text().unwrap().contains("invalid_submission"),
-        "expected invalid_submission, got {bad_reply:?}"
+        "expected invalid_submission, got: {bad_reply:?}"
     );
 
-    // M2: 超过广播缓冲（2048）必须收到 event_stream_lagged 错误事件。
-    for i in 0..2200 {
+    // 突发注入超过 2048 容量的事件以制造 broadcast Lagged。
+    for i in 0..2300 {
         hub.dispatch_session_event(
-            999_999,
+            99999,
             Event {
-                id: EVENT_ID_NONE.into(),
+                id: format!("lag-{i}"),
                 seq: i,
-                msg: EventMsg::PluginsConfigured(PluginsConfiguredEvent::default()),
+                msg: EventMsg::Custom(zhuye_protocol::CustomEvent {
+                    kind: "test.burst".into(),
+                    payload: serde_json::json!({}),
+                }),
             },
         );
     }
-    let lag_reply = tokio::time::timeout(Duration::from_secs(3), ws.next())
+    let reply = tokio::time::timeout(Duration::from_secs(3), ws.next())
         .await
-        .expect("lagged timeout")
-        .expect("frame")
+        .expect("lagged error timeout")
+        .expect("ws item")
         .expect("ok");
+    let reply_json: serde_json::Value =
+        serde_json::from_str(reply.to_text().unwrap()).expect("valid lag json");
+    assert_eq!(reply_json["msg"]["code"], "stream_lagged", "{reply_json}");
     assert!(
-        lag_reply.to_text().unwrap().contains("event_stream_lagged"),
-        "expected event_stream_lagged, got {lag_reply:?}"
+        reply_json["msg"]["details"]["skipped"]
+            .as_u64()
+            .is_some_and(|n| n > 0),
+        "expected details.skipped > 0, got: {reply_json}"
     );
     let _ = ws.close(None).await;
 
-    // PTY M1 + M2: 非法控制帧与广播溢出都必须回发 error 帧。
+    // PTY：非法控制帧与超过 2048 容量的广播溢出都必须回发 error 帧。
     let mut pty_req = format!("ws://127.0.0.1:{port}/v1/ws/pty?workspace=/tmp")
         .into_client_request()
         .unwrap();
@@ -324,7 +332,7 @@ async fn ws_reports_invalid_frames_and_broadcast_lag_explicitly() {
         pty_bad.to_text().unwrap().contains("无法解析终端控制帧"),
         "expected pty parse error, got {pty_bad:?}"
     );
-    for _ in 0..1100 {
+    for _ in 0..2200 {
         hub.dispatch_pty_frame(
             "other-pty".into(),
             r#"{"type":"output","data_b64":""}"#.into(),

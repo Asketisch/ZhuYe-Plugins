@@ -38,6 +38,8 @@ const state = {
   turnCount: 0,
   stickBottom: true,
   activeTab: "sessions",
+  snapshotReloadInFlight: false,
+  lastLagReloadAt: 0,
 };
 
 let toastTimer = null;
@@ -453,13 +455,63 @@ function handleEvent(ev) {
       }
       break;
     case "error":
-      appendError(`[${m.code || "error"}] ${m.message || "未知错误"}`);
+      if (m.code === "stream_lagged") {
+        appendSystem("事件流落后，正在自动重新同步会话快照…");
+        reloadActiveSnapshot();
+      } else {
+        appendError(`[${m.code || "error"}] ${m.message || "未知错误"}`);
+      }
       break;
     case "stream_error":
       appendSystem(`流式重试中 · ${m.message || m.code || ""}`);
       break;
     default:
       break;
+  }
+}
+
+function applySessionSnapshot(snap, targetSid) {
+  if (!state.activeSession || state.activeSession.sid !== targetSid) return;
+  if (snap.permission_mode) state.permissionMode = snap.permission_mode;
+  if (typeof snap.running === "boolean") state.running = snap.running;
+  if (snap.slot) state.activeSession.slot = snap.slot;
+  if (snap.title) state.activeSession.title = snap.title;
+  state.pending.clear();
+  for (const it of snap.pending_interactions || []) state.pending.set(it.request_id, it);
+  renderSnapshotRecords(snap.records || [], snap.in_flight_preview || null);
+  if (snap.records_truncated) {
+    const track = $("chat-messages");
+    track.prepend(
+      el("div", {
+        class: "msg-system",
+        text: `仅加载最近 ${(snap.records || []).length} 条历史记录，更早内容保留在桌面端。`,
+      })
+    );
+  }
+  redrawPending();
+  updateChatChrome();
+}
+
+async function reloadActiveSnapshot() {
+  const s = state.activeSession;
+  if (!s?.sid) return;
+  const now = Date.now();
+  // 防御高压场景下连续 Lag 触发风暴式快照请求。
+  if (state.snapshotReloadInFlight || now - state.lastLagReloadAt < 2000) return;
+  state.snapshotReloadInFlight = true;
+  state.lastLagReloadAt = now;
+  const targetSid = s.sid;
+  const targetWs = s.workspace || "";
+  try {
+    const q = targetWs ? `?workspace=${encodeURIComponent(targetWs)}` : "";
+    const snap = await apiGet(`/mobile/api/sessions/${encodeURIComponent(targetSid)}/snapshot${q}`);
+    applySessionSnapshot(snap, targetSid);
+  } catch (e) {
+    if (state.activeSession?.sid === targetSid) {
+      appendError(`重新同步会话快照失败：${e.message}`);
+    }
+  } finally {
+    state.snapshotReloadInFlight = false;
   }
 }
 
@@ -487,15 +539,7 @@ async function openSession(info) {
     try {
       const q = info.workspace ? `?workspace=${encodeURIComponent(info.workspace)}` : "";
       const snap = await apiGet(`/mobile/api/sessions/${encodeURIComponent(info.sid)}/snapshot${q}`);
-      if (snap.permission_mode) state.permissionMode = snap.permission_mode;
-      if (typeof snap.running === "boolean") state.running = snap.running;
-      if (snap.slot) state.activeSession.slot = snap.slot;
-      if (snap.title) state.activeSession.title = snap.title;
-      state.pending.clear();
-      for (const it of snap.pending_interactions || []) state.pending.set(it.request_id, it);
-      renderSnapshotRecords(snap.records || [], snap.in_flight_preview || null);
-      redrawPending();
-      updateChatChrome();
+      applySessionSnapshot(snap, info.sid);
     } catch (e) {
       appendError(`拉取会话快照失败：${e.message}`);
     }

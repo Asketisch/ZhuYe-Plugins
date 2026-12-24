@@ -4,11 +4,13 @@
 use super::askpass::AskpassGuard;
 use super::bootstrap::script_with_accel;
 use super::bootstrap_relay::parse_remote_platform;
+use super::bootstrap_win::{build_windows_probe_command, build_windows_zip_install_command};
 use super::browse::parse_remote_browse_output;
 use super::known_hosts::{known_hosts_entry, trust_host_key_lines_at};
 use super::pty::build_remote_pty_argv;
 use super::sessions::parse_remote_history_lines;
 use super::transport::{sh_quote, validate_ssh_target, validate_ssh_user};
+use crate::runtime_state::base64_decode;
 use zhuye_remote_ipc::{DownloadAccelSnapshot, RemoteHost};
 
 #[test]
@@ -117,4 +119,46 @@ async fn askpass_guard_executes_and_cleans_up() {
     );
     drop(guard);
     assert!(!script_path.exists());
+}
+
+#[test]
+fn windows_powershell_commands_avoid_shell_expansion() {
+    let prefix = "powershell -NoProfile -NonInteractive -EncodedCommand ";
+    let decode_utf16_b64 = |cmd: &str| -> String {
+        let encoded = cmd
+            .strip_prefix(prefix)
+            .expect("Windows SSH 命令必须使用 -EncodedCommand");
+        assert!(
+            cmd.len() < 8000,
+            "命令长度需低于 cmd.exe 限制: {}",
+            cmd.len()
+        );
+        assert!(
+            !encoded.is_empty()
+                && encoded
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')),
+            "EncodedCommand 仅允许 Base64 字符，避免 Git Bash/cmd.exe 展开: {encoded}"
+        );
+        let raw = base64_decode(encoded).expect("合法 Base64");
+        assert!(raw.len().is_multiple_of(2), "UTF-16LE 字节数必须为偶数");
+        let units: Vec<u16> = raw
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .collect();
+        String::from_utf16(&units).expect("合法 UTF-16LE PowerShell 脚本")
+    };
+
+    let probe = decode_utf16_b64(&build_windows_probe_command());
+    assert!(probe.contains("$env:OS"));
+    assert!(probe.contains("OSArchitecture"));
+
+    let install = decode_utf16_b64(&build_windows_zip_install_command());
+    assert!(install.contains("$ProgressPreference='SilentlyContinue'"));
+    assert!(install.contains("Expand-Archive"));
+    assert!(install.contains("FromBase64String"));
+    assert!(install.contains("zhuye.exe"));
+    assert!(install.contains(".local\\bin"));
 }

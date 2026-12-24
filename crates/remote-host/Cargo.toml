@@ -1,6 +1,6 @@
 [package]
 name = "remote-host"
-version = "0.1.4"
+version = "0.1.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -37,4 +37,5 @@ dirs = { workspace = true }
 chrono = { workspace = true }
 uuid = { workspace = true }
 url = { workspace = true }
+sha2 = { workspace = true }
 mimalloc = { workspace = true }

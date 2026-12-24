@@ -29,12 +29,44 @@ fn endpoint_url(base_url: &str, path: &str) -> String {
     format!("{}{}", base_url.trim_end_matches('/'), path)
 }
 
-async fn decode_response<T: DeserializeOwned>(resp: reqwest::Response) -> Result<T, String> {
+/// 常规 P2P JSON 接口响应体上限（4 MiB）。
+pub(crate) const MAX_P2P_SMALL_RESP_BYTES: usize = 4 * 1024 * 1024;
+/// 大文本 P2P 接口（diff / records）响应体上限（12 MiB，与 `remote-ipc` 16 MiB 帧上限对齐）。
+pub(crate) const MAX_P2P_LARGE_RESP_BYTES: usize = 12 * 1024 * 1024;
+
+pub(crate) async fn read_bounded_text(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<(reqwest::StatusCode, String), String> {
     let status = resp.status();
-    let text = resp
-        .text()
+    if let Some(cl) = resp.content_length()
+        && cl > max_bytes as u64
+    {
+        return Err(format!(
+            "对端响应体过大（{} bytes > {} bytes 上限）",
+            cl, max_bytes
+        ));
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
         .await
-        .map_err(|e| format!("读取对端响应失败: {e}"))?;
+        .map_err(|e| format!("读取对端响应失败: {e}"))?
+    {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("对端响应体超过 {max_bytes} bytes 上限，已中止读取"));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    let text = String::from_utf8(buf).map_err(|e| format!("对端响应非合法 UTF-8: {e}"))?;
+    Ok((status, text))
+}
+
+async fn decode_response<T: DeserializeOwned>(
+    resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<T, String> {
+    let (status, text) = read_bounded_text(resp, max_bytes).await?;
     if !status.is_success() {
         if let Ok(v) = serde_json::from_str::<Value>(&text)
             && let Some(msg) = v.get("error").and_then(|e| e.as_str())
@@ -51,6 +83,7 @@ async fn get_json_at<T: DeserializeOwned>(
     display_name: &str,
     auth_token: Option<&str>,
     path: &str,
+    max_bytes: usize,
 ) -> Result<T, String> {
     let mut req = p2p_fast_client().get(endpoint_url(base_url, path));
     if let Some(tok) = auth_token.filter(|t| !t.trim().is_empty()) {
@@ -60,13 +93,14 @@ async fn get_json_at<T: DeserializeOwned>(
         .send()
         .await
         .map_err(|e| format!("连接对端 {display_name} ({base_url}) 失败: {e}"))?;
-    decode_response(resp).await
+    decode_response(resp, max_bytes).await
 }
 
 async fn post_json<B: Serialize, T: DeserializeOwned>(
     ep: &TailscalePeerEndpoint,
     path: &str,
     body: &B,
+    max_bytes: usize,
 ) -> Result<T, String> {
     let mut req = p2p_ops_client()
         .post(endpoint_url(&ep.base_url, path))
@@ -78,7 +112,7 @@ async fn post_json<B: Serialize, T: DeserializeOwned>(
         .send()
         .await
         .map_err(|e| format!("请求对端 {} 失败: {e}", ep.display_name))?;
-    decode_response(resp).await
+    decode_response(resp, max_bytes).await
 }
 
 pub async fn fetch_identity_at(
@@ -86,7 +120,14 @@ pub async fn fetch_identity_at(
     display_name: &str,
     auth_token: Option<&str>,
 ) -> Result<TailscalePeerIdentity, String> {
-    get_json_at(base_url, display_name, auth_token, "/v1/identity").await
+    get_json_at(
+        base_url,
+        display_name,
+        auth_token,
+        "/v1/identity",
+        MAX_P2P_SMALL_RESP_BYTES,
+    )
+    .await
 }
 
 pub async fn fetch_workspaces_at(
@@ -94,7 +135,14 @@ pub async fn fetch_workspaces_at(
     display_name: &str,
     auth_token: Option<&str>,
 ) -> Result<Vec<SharedWorkspaceEntry>, String> {
-    get_json_at(base_url, display_name, auth_token, "/v1/workspaces").await
+    get_json_at(
+        base_url,
+        display_name,
+        auth_token,
+        "/v1/workspaces",
+        MAX_P2P_SMALL_RESP_BYTES,
+    )
+    .await
 }
 
 pub async fn browse_dirs(
@@ -108,7 +156,14 @@ pub async fn browse_dirs(
         Some(p) => format!("/v1/fs/browse?path={}", encode_query_val(p)),
         None => "/v1/fs/browse".to_string(),
     };
-    get_json_at(&ep.base_url, &ep.display_name, ep.auth_token.as_deref(), &q).await
+    get_json_at(
+        &ep.base_url,
+        &ep.display_name,
+        ep.auth_token.as_deref(),
+        &q,
+        MAX_P2P_SMALL_RESP_BYTES,
+    )
+    .await
 }
 
 pub async fn list_sessions(
@@ -137,6 +192,7 @@ pub async fn list_sessions(
         &ep.display_name,
         ep.auth_token.as_deref(),
         &path,
+        MAX_P2P_SMALL_RESP_BYTES,
     )
     .await
 }
@@ -151,6 +207,7 @@ pub async fn replay_records(
         &ep.display_name,
         ep.auth_token.as_deref(),
         &path,
+        MAX_P2P_LARGE_RESP_BYTES,
     )
     .await
 }
@@ -167,6 +224,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/fs/list",
                 &serde_json::json!({ "workspace": cwd, "path": path, "max_depth": max_depth }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await
         }
@@ -175,6 +233,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/fs/read",
                 &serde_json::json!({ "workspace": cwd, "path": path }),
+                MAX_P2P_LARGE_RESP_BYTES,
             )
             .await
         }
@@ -183,6 +242,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/fs/write",
                 &serde_json::json!({ "workspace": cwd, "path": path, "content": content }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await
         }
@@ -202,6 +262,7 @@ pub async fn dispatch_workspace_rpc(
                     "max_results": max_results,
                     "rank": rank,
                 }),
+                MAX_P2P_LARGE_RESP_BYTES,
             )
             .await
         }
@@ -210,6 +271,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/git/status",
                 &serde_json::json!({ "workspace": cwd }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await
         }
@@ -218,6 +280,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/git/diff",
                 &serde_json::json!({ "workspace": cwd, "staged": staged }),
+                MAX_P2P_LARGE_RESP_BYTES,
             )
             .await
         }
@@ -226,6 +289,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/git/working-diff",
                 &serde_json::json!({ "workspace": cwd }),
+                MAX_P2P_LARGE_RESP_BYTES,
             )
             .await
         }
@@ -234,6 +298,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/git/log",
                 &serde_json::json!({ "workspace": cwd, "limit": limit }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await
         }
@@ -242,6 +307,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/git/stage",
                 &serde_json::json!({ "workspace": cwd, "paths": paths }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await?;
             Ok(Value::Null)
@@ -251,6 +317,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/git/unstage",
                 &serde_json::json!({ "workspace": cwd, "paths": paths }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await?;
             Ok(Value::Null)
@@ -260,6 +327,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/git/commit",
                 &serde_json::json!({ "workspace": cwd, "message": message }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await
         }
@@ -268,6 +336,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/git/branches",
                 &serde_json::json!({ "workspace": cwd }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await
         }
@@ -276,6 +345,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/git/checkout",
                 &serde_json::json!({ "workspace": cwd, "branch": branch }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await?;
             Ok(Value::Null)
@@ -285,6 +355,7 @@ pub async fn dispatch_workspace_rpc(
                 ep,
                 "/v1/git/worktrees",
                 &serde_json::json!({ "workspace": cwd }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await
         }
@@ -298,6 +369,7 @@ pub async fn dispatch_workspace_rpc(
                     "branch": branch,
                     "path": path,
                 }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await
         }
@@ -310,6 +382,7 @@ pub async fn dispatch_workspace_rpc(
                     "path": path,
                     "force": force,
                 }),
+                MAX_P2P_SMALL_RESP_BYTES,
             )
             .await?;
             Ok(Value::Null)

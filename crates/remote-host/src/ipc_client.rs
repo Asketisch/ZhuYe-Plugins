@@ -412,7 +412,7 @@ mod tests {
             &HostToRemoteMsg::Hello {
                 token: "tok".into(),
                 protocol_version: REMOTE_IPC_PROTOCOL_VERSION,
-                submodule_version: "0.1.29".into(),
+                submodule_version: "0.1.31".into(),
                 zhuye_home: None,
                 is_isolated: true,
                 config: RemoteConfig {

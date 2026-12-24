@@ -54,10 +54,31 @@ pub(super) fn parse_cookie_value(headers: &[(String, String)], name: &str) -> Op
     None
 }
 
+pub(super) fn is_transient_accept_error(err: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    if matches!(
+        err.kind(),
+        ErrorKind::ConnectionRefused
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::ConnectionReset
+            | ErrorKind::Interrupted
+            | ErrorKind::WouldBlock
+            | ErrorKind::TimedOut
+    ) {
+        return true;
+    }
+    // Unix 文件描述符耗尽（EMFILE=24 / ENFILE=23，macOS 亦同为 24/23）视为瞬时可恢复错误。
+    #[cfg(unix)]
+    if matches!(err.raw_os_error(), Some(23 | 24)) {
+        return true;
+    }
+    false
+}
+
 pub(super) fn parse_http_headers(raw: &[u8]) -> Result<ParsedHeader, (u16, &'static str)> {
-    let header_end = find_header_end(raw).ok_or((400, "incomplete http headers"))?;
+    let header_end = find_header_end(raw).ok_or((400, "malformed http headers"))?;
     let head_str =
-        std::str::from_utf8(&raw[..header_end]).map_err(|_| (400, "non-utf8 http headers"))?;
+        std::str::from_utf8(&raw[..header_end]).map_err(|_| (400, "invalid utf-8 headers"))?;
     let mut lines = head_str.split("\r\n");
     let first = lines.next().ok_or((400, "empty http request"))?;
     let mut parts = first.split_whitespace();
@@ -74,6 +95,7 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Result<ParsedHeader, (u16, &'sta
     let mut headers = Vec::new();
     let mut content_length: Option<usize> = None;
     let mut is_chunked = false;
+    let mut has_transfer_encoding = false;
     let mut has_upgrade = false;
     let mut conn_close = false;
     let mut conn_keep_alive = false;
@@ -87,17 +109,18 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Result<ParsedHeader, (u16, &'sta
                 }
                 let parsed_len = val
                     .parse::<usize>()
-                    .map_err(|_| (400, "invalid Content-Length header"))?;
+                    .map_err(|_| (400, "Content-Length out of range"))?;
                 if let Some(prev) = content_length
                     && prev != parsed_len
                 {
                     return Err((400, "conflicting Content-Length headers"));
                 }
                 content_length = Some(parsed_len);
-            } else if key.eq_ignore_ascii_case("transfer-encoding")
-                && val.to_ascii_lowercase().contains("chunked")
-            {
-                is_chunked = true;
+            } else if key.eq_ignore_ascii_case("transfer-encoding") {
+                has_transfer_encoding = true;
+                if val.to_ascii_lowercase().contains("chunked") {
+                    is_chunked = true;
+                }
             } else if key.eq_ignore_ascii_case("upgrade") && val.eq_ignore_ascii_case("websocket") {
                 has_upgrade = true;
             } else if key.eq_ignore_ascii_case("connection") {
@@ -112,11 +135,8 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Result<ParsedHeader, (u16, &'sta
             headers.push((key, val));
         }
     }
-    if is_chunked && content_length.is_some() {
-        return Err((
-            400,
-            "conflicting Transfer-Encoding and Content-Length headers",
-        ));
+    if has_transfer_encoding && content_length.is_some() {
+        return Err((400, "conflicting Transfer-Encoding and Content-Length"));
     }
     let default_ka = !version.eq_ignore_ascii_case("HTTP/1.0");
     let keep_alive = !conn_close && (default_ka || conn_keep_alive);

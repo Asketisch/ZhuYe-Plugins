@@ -11,6 +11,8 @@ pub mod ws_bridge;
 #[cfg(test)]
 mod auth_tests;
 #[cfg(test)]
+mod limits_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod ws_tests;
@@ -25,11 +27,11 @@ use zhuye_remote_ipc::{SidecarPushEvent, TailscaleStatus};
 
 use self::auth::{
     AuthOutcome, authorize_request, authorize_web_shell, extract_request_token, json_err,
-    parse_query_map, verify_same_origin,
+    parse_query_map, should_fetch_tailscale, verify_same_origin,
 };
 use self::http::{
-    KEEPALIVE_IDLE_TIMEOUT, parse_http_headers, peek_headers, read_request_body,
-    write_json_response, write_json_with_headers, write_unauthorized,
+    KEEPALIVE_IDLE_TIMEOUT, is_transient_accept_error, parse_http_headers, peek_headers,
+    read_request_body, write_json_response, write_json_with_headers, write_unauthorized,
 };
 use self::http_dispatch::dispatch_http;
 use self::limits::ConnectionLimiter;
@@ -160,7 +162,9 @@ async fn start_with_limiter(
         loop {
             tokio::select! {
                 _ = stop_rx.changed() => {
-                    if *stop_rx.borrow() { break; }
+                    if *stop_rx.borrow() {
+                        break;
+                    }
                 }
                 accept = listener.accept() => match accept {
                     Ok((mut stream, peer)) => {
@@ -182,8 +186,12 @@ async fn start_with_limiter(
                             handle_connection(stream, peer, c).await;
                         });
                     }
+                    Err(e) if is_transient_accept_error(&e) => {
+                        tracing::warn!("remote-host transient accept error: {e}");
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
                     Err(e) => {
-                        tracing::warn!("remote-host server accept error: {e}");
+                        tracing::warn!("remote-host fatal accept error: {e}");
                         break;
                     }
                 }
@@ -191,6 +199,7 @@ async fn start_with_limiter(
         }
         if update_global {
             state_loop.set_server_port(0);
+            state_loop.push_event(SidecarPushEvent::StatusServerStateChanged { port: None });
         }
     });
 
@@ -452,10 +461,4 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
             return;
         }
     }
-}
-
-/// 判断该请求是否需要预先拉取本机 Tailscale 身份用于鉴权与 `/v1/identity`。
-/// 非回环请求（含 `/v1/identity`）必须拉取，否则 `SameUser*` 模式会因缺 `self_user_id` 必返 403。
-pub(super) fn should_fetch_tailscale(peer_ip: std::net::IpAddr) -> bool {
-    !peer_ip.is_loopback()
 }

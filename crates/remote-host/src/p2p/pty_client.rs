@@ -33,7 +33,7 @@ struct WsPtyEntry {
 static TS_TERMINALS: LazyLock<Mutex<HashMap<String, WsPtyEntry>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn build_ws_pty_url(
+pub(super) fn build_ws_pty_url(
     ep: &TailscalePeerEndpoint,
     cwd: &str,
     cols: u16,
@@ -47,19 +47,11 @@ fn build_ws_pty_url(
     } else {
         return Err(format!("无效的对端 URL: {}", ep.base_url));
     };
-    let mut parts = vec![
+    let parts = [
         format!("workspace={}", encode_query_val(cwd)),
         format!("cols={cols}"),
         format!("rows={rows}"),
     ];
-    if let Some(tok) = ep
-        .auth_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-    {
-        parts.push(format!("token={}", encode_query_val(tok)));
-    }
     Ok(format!("{ws_base}/v1/ws/pty?{}", parts.join("&")))
 }
 
@@ -73,7 +65,8 @@ pub async fn start_ws_pty(
     rows: u16,
 ) -> Result<(), String> {
     let url = build_ws_pty_url(endpoint, cwd, cols, rows)?;
-    let (ws, _) = connect_async(&url)
+    let req = super::ws_client::build_ws_request(&url, endpoint.auth_token.as_deref())?;
+    let (ws, _) = connect_async(req)
         .await
         .map_err(|e| format!("连接 Tailscale 远程终端失败: {e}"))?;
     let (tx, mut rx) = mpsc::unbounded_channel::<WsPtyFrame>();

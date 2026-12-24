@@ -1,5 +1,5 @@
 name = "remote-connect"
-version = "0.1.4"
+version = "0.1.5"
 description = "远程连接扩展：提供 Tailscale P2P 同账号工作区/会话协同共享与 SSH 远端主机接入（独立 Sidecar 进程，默认不安装不占用端口）"
 license = "Apache-2.0"
 keywords = ["remote", "tailscale", "ssh", "p2p", "workspace"]

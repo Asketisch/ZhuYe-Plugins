@@ -6,7 +6,7 @@ use zhuye_remote_ipc::{HostReverseReq, HostReverseResp, TailscaleStatus};
 
 use super::ServerContext;
 use super::auth::json_err;
-use super::mobile_api::build_identity_json;
+use super::mobile_api::{build_identity_json, build_status_json};
 
 pub(super) async fn dispatch_http(
     ctx: &ServerContext,
@@ -29,27 +29,8 @@ pub(super) async fn dispatch_http(
 
     let cfg = ctx.state.config();
     match (method, path) {
-        ("GET", "/status") => {
-            let host_status = match ctx.state.call_host(HostReverseReq::GetHostStatus).await {
-                Ok(HostReverseResp::Json(v)) => v,
-                _ => serde_json::json!({}),
-            };
-            let payload = serde_json::json!({
-                "status": "ok",
-                "ready": host_status.get("ready").and_then(|v| v.as_bool()).unwrap_or(true),
-                "model": host_status.get("model").and_then(|v| v.as_str()).unwrap_or(""),
-                "workspace": host_status.get("workspace").and_then(|v| v.as_str()).unwrap_or(""),
-                "active_agent": host_status.get("active_agent").and_then(|v| v.as_str()),
-                "session_id": host_status.get("session_id").and_then(|v| v.as_str()),
-                "share_workspaces": cfg.share_workspaces,
-                "allow_remote_write": cfg.allow_remote_write,
-                "mobile_web_enabled": cfg.enable_mobile_web,
-                "trust_mode": cfg.trust_mode,
-                "version": env!("CARGO_PKG_VERSION"),
-                "submodule_version": ctx.state.submodule_version(),
-            });
-            (200, payload.to_string())
-        }
+        // 复用 mobile_api::build_status_json，确保 share_workspaces=false 时脱敏路径与会话 ID。
+        ("GET", "/status") => build_status_json(ctx).await,
         ("GET", "/v1/identity") => build_identity_json(ctx, ts_live).await,
         ("GET", "/v1/workspaces") => {
             if !cfg.share_workspaces {

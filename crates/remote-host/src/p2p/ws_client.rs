@@ -60,7 +60,25 @@ impl TailscaleSessionHandle {
     }
 }
 
-fn to_ws_url(
+/// 构造带可选 `Authorization: Bearer` 请求头的 WebSocket 握手请求（避免口令进入 URL）。
+pub(super) fn build_ws_request(
+    ws_url: &str,
+    auth_token: Option<&str>,
+) -> Result<tokio_tungstenite::tungstenite::handshake::client::Request, String> {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut req = ws_url
+        .into_client_request()
+        .map_err(|e| format!("构造 WebSocket 请求失败: {e}"))?;
+    if let Some(tok) = auth_token.map(str::trim).filter(|t| !t.is_empty()) {
+        let val = format!("Bearer {tok}")
+            .parse()
+            .map_err(|e| format!("无效的 Bearer Token 请求头: {e}"))?;
+        req.headers_mut().insert("Authorization", val);
+    }
+    Ok(req)
+}
+
+pub(super) fn to_ws_url(
     ep: &TailscalePeerEndpoint,
     cwd: &str,
     resume_sid: Option<&str>,
@@ -78,14 +96,6 @@ fn to_ws_url(
     let mut query = vec![format!("workspace={}", encode_query_val(cwd))];
     if let Some(sid) = resume_sid.map(str::trim).filter(|s| !s.is_empty()) {
         query.push(format!("session_id={}", encode_query_val(sid)));
-    }
-    if let Some(tok) = ep
-        .auth_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-    {
-        query.push(format!("token={}", encode_query_val(tok)));
     }
     Ok(format!("{ws_base}/v1/ws/session?{}", query.join("&")))
 }
@@ -116,7 +126,8 @@ pub async fn connect_or_resume_ws(
     }
 
     let ws_url = to_ws_url(endpoint, clean_cwd, resume_sid)?;
-    let (mut ws, _) = tokio::time::timeout(WS_HANDSHAKE_TIMEOUT, connect_async(&ws_url))
+    let ws_req = build_ws_request(&ws_url, endpoint.auth_token.as_deref())?;
+    let (mut ws, _) = tokio::time::timeout(WS_HANDSHAKE_TIMEOUT, connect_async(ws_req))
         .await
         .map_err(|_| format!("连接对端 {} 超时", endpoint.display_name))?
         .map_err(|e| format!("连接对端 {} WebSocket 失败: {e}", endpoint.display_name))?;

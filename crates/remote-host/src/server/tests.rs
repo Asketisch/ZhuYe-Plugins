@@ -332,3 +332,151 @@ async fn auth_helpers_and_readonly_op_whitelist_enforce_boundaries() {
     }));
     assert!(!is_readonly_op(&Op::Shutdown));
 }
+
+#[tokio::test]
+async fn identity_fetches_tailscale_for_non_loopback_and_auth_checks_work() {
+    let ts_ip: IpAddr = "100.64.0.10".parse().unwrap();
+    let ts_v6: IpAddr = "fd7a:115c:a1e0::1".parse().unwrap();
+    let loopback: IpAddr = "127.0.0.1".parse().unwrap();
+    // H1：非回环地址（含 /v1/identity）必须触发 Tailscale 身份拉取。
+    assert!(super::auth::should_fetch_tailscale(ts_ip));
+    assert!(super::auth::should_fetch_tailscale(ts_v6));
+    assert!(!super::auth::should_fetch_tailscale(loopback));
+
+    // 当缺少 self_user_id 时，非回环 SameUserAuto / SameUserPlusToken 确实会返回 403，
+    // 这正是此前 /v1/identity 跳过拉取导致失败的根因。
+    assert!(matches!(
+        authorize_request(
+            ts_ip,
+            &[],
+            TailscaleTrustMode::SameUserAuto,
+            None,
+            None,
+            None
+        )
+        .await,
+        AuthOutcome::Forbidden(_)
+    ));
+    assert!(matches!(
+        authorize_request(
+            ts_ip,
+            &[],
+            TailscaleTrustMode::SameUserPlusToken,
+            Some("TOK"),
+            None,
+            Some("TOK")
+        )
+        .await,
+        AuthOutcome::Forbidden(_)
+    ));
+}
+
+#[test]
+fn http_header_parser_rejects_invalid_or_conflicting_content_length_and_classifies_accept_errs() {
+    // M5：非法、冲突 Content-Length 及与 Transfer-Encoding 共存必须返回 400。
+    let bad_cl = b"POST /v1/fs/read HTTP/1.1\r\nHost: x\r\nContent-Length: abc\r\n\r\n";
+    assert_eq!(
+        super::http::parse_http_headers(bad_cl).err().map(|e| e.0),
+        Some(400)
+    );
+
+    let neg_cl = b"POST /v1/fs/read HTTP/1.1\r\nHost: x\r\nContent-Length: -5\r\n\r\n";
+    assert_eq!(
+        super::http::parse_http_headers(neg_cl).err().map(|e| e.0),
+        Some(400)
+    );
+
+    let dup_conflict =
+        b"POST /v1/fs/read HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nContent-Length: 9\r\n\r\n";
+    assert_eq!(
+        super::http::parse_http_headers(dup_conflict)
+            .err()
+            .map(|e| e.0),
+        Some(400)
+    );
+
+    let te_and_cl = b"POST /v1/fs/read HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nContent-Length: 4\r\n\r\n";
+    assert_eq!(
+        super::http::parse_http_headers(te_and_cl)
+            .err()
+            .map(|e| e.0),
+        Some(400)
+    );
+
+    let ok_req =
+        b"POST /v1/fs/read HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nContent-Length: 4\r\n\r\n";
+    assert_eq!(
+        super::http::parse_http_headers(ok_req)
+            .unwrap()
+            .content_length,
+        4
+    );
+
+    // M6：瞬时错误继续重试，非瞬时致命错误退出。
+    let transient = std::io::Error::new(std::io::ErrorKind::ConnectionAborted, "aborted");
+    assert!(super::http::is_transient_accept_error(&transient));
+    let fatal = std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad fd");
+    assert!(!super::http::is_transient_accept_error(&fatal));
+}
+
+#[test]
+fn qr_host_whitelist_and_constant_time_eq_work() {
+    // L2：仅允许回环、Tailscale IP、*.ts.net 或当前 Host。
+    let u = |s: &str| url::Url::parse(s).unwrap();
+    assert!(super::mobile_api::is_allowed_qr_host(
+        &u("http://127.0.0.1:4732/"),
+        None
+    ));
+    assert!(super::mobile_api::is_allowed_qr_host(
+        &u("http://100.64.0.9:4732/"),
+        None
+    ));
+    assert!(super::mobile_api::is_allowed_qr_host(
+        &u("https://mac.tail123.ts.net/mobile"),
+        None
+    ));
+    assert!(super::mobile_api::is_allowed_qr_host(
+        &u("http://my-lan.local:4732/"),
+        Some("my-lan.local:4732")
+    ));
+    assert!(!super::mobile_api::is_allowed_qr_host(
+        &u("https://evil.example/phish"),
+        Some("100.64.0.9:4732")
+    ));
+
+    // L3：定长摘要恒定时间比对覆盖等长、不等长与空串。
+    assert!(super::auth::constant_time_eq(b"secret", b"secret"));
+    assert!(!super::auth::constant_time_eq(b"secret", b"secret2"));
+    assert!(!super::auth::constant_time_eq(b"a", b"b"));
+    assert!(super::auth::constant_time_eq(b"", b""));
+}
+
+#[tokio::test]
+async fn server_rejects_malformed_content_length_with_400_and_closes() {
+    let state = SidecarState::new();
+    let (tx, rx) = mpsc::unbounded_channel();
+    state.configure_hello(
+        "0.1.31".into(),
+        None,
+        true,
+        RemoteConfig {
+            auth_token: Some("TOK".into()),
+            trust_mode: TailscaleTrustMode::TokenOnly,
+            ..Default::default()
+        },
+        Default::default(),
+        tx,
+    );
+    spawn_mock_host(state.clone(), rx);
+    let (port, stop_tx) = start_with_options(state, WsRelayHub::new(), 0, false)
+        .await
+        .expect("bind");
+    let resp = send_raw_http(
+        port,
+        "POST /v1/fs/read HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer TOK\r\nContent-Length: nope\r\n\r\n",
+    )
+    .await;
+    assert!(resp.starts_with("HTTP/1.1 400"), "got: {resp}");
+    assert!(resp.to_ascii_lowercase().contains("connection: close"));
+    let _ = stop_tx.send(true);
+}

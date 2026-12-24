@@ -14,6 +14,45 @@ use super::transport::{
 };
 use crate::runtime_state::base64_encode;
 
+const WINDOWS_PROBE_PS: &str = "Write-Output $env:OS; Write-Output ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)";
+
+const WINDOWS_ZIP_INSTALL_PS: &str = "\
+$ErrorActionPreference='Stop'; \
+$ProgressPreference='SilentlyContinue'; \
+$tmp=Join-Path $env:TEMP ('zhuye-relay-' + [Guid]::NewGuid().ToString('N')); \
+New-Item -ItemType Directory -Path $tmp | Out-Null; \
+try { \
+  $b64=[Console]::In.ReadToEnd().Trim(); \
+  $zip=Join-Path $tmp 'pkg.zip'; \
+  [IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String($b64)); \
+  Expand-Archive -Path $zip -DestinationPath $tmp -Force; \
+  $bin=Get-ChildItem -Path $tmp -Filter 'zhuye.exe' -Recurse | Select-Object -First 1; \
+  if (-not $bin) { throw 'zhuye.exe missing inside zip' }; \
+  $dest=Join-Path $env:USERPROFILE '.local\\bin'; \
+  New-Item -ItemType Directory -Force -Path $dest | Out-Null; \
+  $dstBin=Join-Path $dest 'zhuye.exe'; \
+  Copy-Item -Path $bin.FullName -Destination $dstBin -Force; \
+  & $dstBin --version; \
+} finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }";
+
+/// 将 PowerShell 脚本编码为 UTF-16LE Base64，避免远端 DefaultShell（Git Bash / cmd.exe / PowerShell）展开 `$` 与引号。
+pub(crate) fn encode_powershell_command(script: &str) -> String {
+    let utf16_le: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    base64_encode(&utf16_le)
+}
+
+/// 构造 Windows 平台探测远端命令（使用 `-EncodedCommand` 兼容 Git Bash 与 cmd.exe）。
+pub(crate) fn build_windows_probe_command() -> String {
+    let encoded = encode_powershell_command(WINDOWS_PROBE_PS);
+    format!("powershell -NoProfile -NonInteractive -EncodedCommand {encoded}")
+}
+
+/// 构造 Windows ZIP 流式安装远端命令（关闭进度 CLIXML 并使用 `-EncodedCommand`）。
+pub(crate) fn build_windows_zip_install_command() -> String {
+    let encoded = encode_powershell_command(WINDOWS_ZIP_INSTALL_PS);
+    format!("powershell -NoProfile -NonInteractive -EncodedCommand {encoded}")
+}
+
 /// 通过 Windows OpenSSH PowerShell 探测远端 OS 与架构。
 pub async fn probe_windows_remote_platform(
     host: &RemoteHost,
@@ -38,7 +77,7 @@ pub async fn probe_windows_remote_platform(
         .unwrap_or(base_argv.len());
     argv.extend_from_slice(&base_argv[1..dd]);
     argv.push("--".into());
-    argv.push("powershell -NoProfile -NonInteractive -Command \"Write-Output $env:OS; Write-Output ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)\"".into());
+    argv.push(build_windows_probe_command());
 
     let mut cmd = tokio::process::Command::new(&bin);
     crate::win_process::apply_windows_no_window_tokio(&mut cmd);
@@ -71,22 +110,6 @@ pub async fn stream_windows_zip_over_ssh(
         .await
         .map_err(|e| format!("读取本地 Windows ZIP 失败: {e}"))?;
     let b64 = base64_encode(&raw);
-    let ps_script = "$ErrorActionPreference='Stop'; \
-        $tmp=Join-Path $env:TEMP ('zhuye-relay-' + [Guid]::NewGuid().ToString('N')); \
-        New-Item -ItemType Directory -Path $tmp | Out-Null; \
-        try { \
-          $b64=[Console]::In.ReadToEnd().Trim(); \
-          $zip=Join-Path $tmp 'pkg.zip'; \
-          [IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String($b64)); \
-          Expand-Archive -Path $zip -DestinationPath $tmp -Force; \
-          $bin=Get-ChildItem -Path $tmp -Filter 'zhuye.exe' -Recurse | Select-Object -First 1; \
-          if (-not $bin) { throw 'zhuye.exe missing inside zip' }; \
-          $dest=Join-Path $env:USERPROFILE '.local\\bin'; \
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null; \
-          $dstBin=Join-Path $dest 'zhuye.exe'; \
-          Copy-Item -Path $bin.FullName -Destination $dstBin -Force; \
-          & $dstBin --version \
-        } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }";
     let clean_pw = password
         .map(|s| s.trim_end_matches(['\r', '\n']))
         .filter(|s| !s.is_empty());
@@ -107,7 +130,7 @@ pub async fn stream_windows_zip_over_ssh(
     crate::win_process::apply_windows_no_window_tokio(&mut cmd);
     cmd.args(&base_argv[1..dd])
         .arg("--")
-        .arg(format!("powershell -NoProfile -Command \"{ps_script}\""))
+        .arg(build_windows_zip_install_command())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -116,12 +139,15 @@ pub async fn stream_windows_zip_over_ssh(
         .transpose()?
         .inspect(|g| g.apply_to(&mut cmd));
     let mut child = cmd.spawn().map_err(|e| spawn_error_message(&bin, e))?;
+    // 修复原因/依据：远端 PowerShell 启动即失败时 stdin 会先触发 BrokenPipe (os error 109)，
+    // 若此处直接返回会吞掉真实 stderr，故先记录写入错误并在释放 stdin 后继续等待输出。
+    let mut write_err: Option<String> = None;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(b64.as_bytes())
-            .await
-            .map_err(|e| format!("推送 Windows 安装包失败: {e}"))?;
-        let _ = stdin.shutdown().await;
+        if let Err(e) = stdin.write_all(b64.as_bytes()).await {
+            write_err = Some(format!("推送 Windows 安装包失败: {e}"));
+        } else {
+            let _ = stdin.shutdown().await;
+        }
     }
     let out = tokio::time::timeout(Duration::from_secs(180), child.wait_with_output())
         .await
@@ -129,10 +155,15 @@ pub async fn stream_windows_zip_over_ssh(
         .map_err(|e| format!("等待 Windows 远端安装失败: {e}"))?;
     drop(guard);
     if !out.status.success() {
-        return Err(format!(
-            "Windows SSH 推送安装失败: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(match (write_err, stderr.is_empty()) {
+            (Some(we), true) => we,
+            (Some(we), false) => format!("{we}: {stderr}"),
+            (None, _) => format!("Windows SSH 推送安装失败: {stderr}"),
+        });
+    }
+    if let Some(we) = write_err {
+        return Err(we);
     }
     Ok(String::from_utf8_lossy(&out.stdout)
         .lines()

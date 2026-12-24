@@ -100,3 +100,68 @@ async fn manual_peer_probe_succeeds_across_2300ms_simulated_derp_latency() {
     assert_eq!(peer.workspaces.len(), 1);
     assert!(peer.latency_ms.unwrap_or(0) >= 2000);
 }
+
+#[tokio::test]
+async fn read_bounded_text_aborts_when_response_exceeds_limit() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        if let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = [0u8; 512];
+            let _ = stream.read(&mut buf).await;
+            let body = "A".repeat(4096);
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes()).await;
+        }
+    });
+    let resp = reqwest::get(format!("http://127.0.0.1:{port}/big"))
+        .await
+        .expect("get");
+    let err = super::client::read_bounded_text(resp, 1024)
+        .await
+        .expect_err("oversized response must be rejected");
+    assert!(err.contains("上限"), "got: {err}");
+}
+
+#[test]
+fn ws_clients_send_bearer_header_instead_of_query_token() {
+    let ep = zhuye_remote_ipc::TailscalePeerEndpoint {
+        node_id: "n1".into(),
+        display_name: "peer".into(),
+        base_url: "http://100.64.0.9:4732".into(),
+        dns_name: "peer.ts.net".into(),
+        owner_login: "u@example.com".into(),
+        auth_token: Some("WS-HEADER-TOK".into()),
+    };
+    let sess_url = super::ws_client::to_ws_url(&ep, "/ws/demo", Some("sid-1")).unwrap();
+    assert!(
+        !sess_url.contains("token="),
+        "session url leaked token: {sess_url}"
+    );
+    let sess_req = super::ws_client::build_ws_request(&sess_url, ep.auth_token.as_deref()).unwrap();
+    assert_eq!(
+        sess_req
+            .headers()
+            .get("Authorization")
+            .and_then(|v| v.to_str().ok()),
+        Some("Bearer WS-HEADER-TOK")
+    );
+
+    let pty_url = super::pty_client::build_ws_pty_url(&ep, "/ws/demo", 80, 24).unwrap();
+    assert!(
+        !pty_url.contains("token="),
+        "pty url leaked token: {pty_url}"
+    );
+    let pty_req = super::ws_client::build_ws_request(&pty_url, ep.auth_token.as_deref()).unwrap();
+    assert_eq!(
+        pty_req
+            .headers()
+            .get("Authorization")
+            .and_then(|v| v.to_str().ok()),
+        Some("Bearer WS-HEADER-TOK")
+    );
+}

@@ -33,7 +33,7 @@ impl Default for WsRelayHub {
 impl WsRelayHub {
     pub fn new() -> Self {
         let (session_events_tx, _) = broadcast::channel(2048);
-        let (pty_frames_tx, _) = broadcast::channel(1024);
+        let (pty_frames_tx, _) = broadcast::channel(2048);
         Self {
             session_events_tx,
             pty_frames_tx,
@@ -169,9 +169,9 @@ pub async fn handle_ws_session(
                         id: zhuye_protocol::EVENT_ID_NONE.to_string(),
                         seq: 0,
                         msg: zhuye_protocol::EventMsg::Error(zhuye_protocol::ErrorEvent {
-                            code: "event_stream_lagged".into(),
+                            code: "stream_lagged".into(),
                             message: format!(
-                                "实时事件流缓冲溢出，已跳过 {skipped} 条事件；请刷新会话快照"
+                                "实时事件流落后，已丢弃 {skipped} 条事件，请重新拉取会话快照"
                             ),
                             details: Some(serde_json::json!({ "skipped": skipped })),
                         }),

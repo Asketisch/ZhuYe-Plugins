@@ -13,6 +13,42 @@ use super::auth::{
 };
 use super::http::{header_value, write_http_response, write_json_with_headers};
 
+fn redact_host_status(host_status: &mut serde_json::Value, share_workspaces: bool) {
+    if share_workspaces {
+        return;
+    }
+    // 关闭共享后握手接口不得泄露本机当前工作区路径与活跃会话 ID（纵深防御）。
+    if let Some(obj) = host_status.as_object_mut() {
+        obj.insert("workspace".into(), serde_json::Value::String(String::new()));
+        obj.insert("session_id".into(), serde_json::Value::Null);
+    }
+}
+
+/// 构造 `GET /status` 响应（`share_workspaces=false` 时清空路径与会话 ID）。
+pub(super) async fn build_status_json(ctx: &ServerContext) -> (u16, String) {
+    let cfg = ctx.state.config();
+    let mut host_status = match ctx.state.call_host(HostReverseReq::GetHostStatus).await {
+        Ok(HostReverseResp::Json(v)) => v,
+        _ => serde_json::json!({}),
+    };
+    redact_host_status(&mut host_status, cfg.share_workspaces);
+    let payload = serde_json::json!({
+        "status": "ok",
+        "ready": host_status.get("ready").and_then(|v| v.as_bool()).unwrap_or(true),
+        "model": host_status.get("model").and_then(|v| v.as_str()).unwrap_or(""),
+        "workspace": host_status.get("workspace").and_then(|v| v.as_str()).unwrap_or(""),
+        "active_agent": host_status.get("active_agent").and_then(|v| v.as_str()),
+        "session_id": host_status.get("session_id").and_then(|v| v.as_str()),
+        "share_workspaces": cfg.share_workspaces,
+        "allow_remote_write": cfg.allow_remote_write,
+        "mobile_web_enabled": cfg.enable_mobile_web,
+        "trust_mode": cfg.trust_mode,
+        "version": env!("CARGO_PKG_VERSION"),
+        "submodule_version": ctx.state.submodule_version(),
+    });
+    (200, payload.to_string())
+}
+
 pub(super) async fn handle_mobile_auth(
     ctx: &ServerContext,
     peer_ip: IpAddr,
@@ -21,11 +57,11 @@ pub(super) async fn handle_mobile_auth(
     body: &[u8],
 ) -> (u16, String, Vec<(&'static str, String)>) {
     let cfg = ctx.state.config();
-    let self_uid = ts_live.and_then(|t| t.self_user.as_ref().map(|u| u.user_id));
     let has_token = cfg
         .auth_token
         .as_deref()
         .is_some_and(|t| !t.trim().is_empty());
+    let self_uid = ts_live.and_then(|t| t.self_user.as_ref().map(|u| u.user_id));
     if let Err(reason) =
         check_network_boundary(peer_ip, headers, cfg.trust_mode, self_uid, has_token).await
     {
@@ -119,6 +155,20 @@ pub(super) async fn serve_qr_svg(
             )
             .await;
         }
+        if !is_allowed_qr_host(&parsed, header_value(headers, "host")) {
+            return write_json_with_headers(
+                stream,
+                400,
+                json_err(
+                    400,
+                    "qr url host must be loopback, tailscale, *.ts.net, or current Host",
+                )
+                .1,
+                &[],
+                keep_alive,
+            )
+            .await;
+        }
         raw.to_string()
     } else {
         let scheme = if is_forwarded_https(peer_ip, headers) {
@@ -150,6 +200,31 @@ pub(super) async fn serve_qr_svg(
     }
 }
 
+pub(super) fn is_allowed_qr_host(parsed: &url::Url, host_header: Option<&str>) -> bool {
+    let Some(target_host) = parsed.host_str() else {
+        return false;
+    };
+    let clean = target_host.trim_matches(['[', ']']).trim_end_matches('.');
+    if clean.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    if let Ok(ip) = clean.parse::<IpAddr>()
+        && crate::tailscale::whois::is_tailscale_or_loopback_ip(ip)
+    {
+        return true;
+    }
+    if clean.to_ascii_lowercase().ends_with(".ts.net") {
+        return true;
+    }
+    if let Some(raw_hdr) = host_header.map(str::trim).filter(|h| !h.is_empty())
+        && let Ok(hdr_url) = url::Url::parse(&format!("http://{raw_hdr}"))
+        && let Some(hdr_host) = hdr_url.host_str()
+    {
+        return clean.eq_ignore_ascii_case(hdr_host.trim_matches(['[', ']']).trim_end_matches('.'));
+    }
+    false
+}
+
 pub(super) async fn dispatch_mobile_api(
     ctx: &ServerContext,
     peer_ip: IpAddr,
@@ -171,10 +246,11 @@ pub(super) async fn dispatch_mobile_api(
                 Some(t) => t,
                 None => ctx.current_tailscale().await,
             };
-            let host_status = match ctx.state.call_host(HostReverseReq::GetHostStatus).await {
+            let mut host_status = match ctx.state.call_host(HostReverseReq::GetHostStatus).await {
                 Ok(HostReverseResp::Json(v)) => v,
                 _ => serde_json::json!({}),
             };
+            redact_host_status(&mut host_status, cfg.share_workspaces);
             let auth_required = matches!(
                 cfg.trust_mode,
                 TailscaleTrustMode::TokenOnly | TailscaleTrustMode::SameUserPlusToken
