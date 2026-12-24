@@ -277,7 +277,6 @@ fn format_search_hits(hits: &[zhuye_kms::SearchResult], query: &str, max_bytes: 
         let header = format!("== {}/{} ==\n", h.wiki, h.page);
         let suffix_reserve = 96;
         if out.len() + header.len() + suffix_reserve > max_bytes {
-            truncated = true;
             let remaining = total_hits - idx;
             out.push_str(&format!(
                 "…（结果超过字节上限，剩余 {remaining} 处命中未展示，请缩小检索词）"
