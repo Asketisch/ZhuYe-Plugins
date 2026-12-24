@@ -353,12 +353,43 @@ export function createWorkspaceAndTerminal(ctx) {
           if (newLn) newLn += 1;
         }
       }
+      const totalLines = (fileObj.add || 0) + (fileObj.del || 0);
+      let ratioBar = null;
+      if (totalLines > 0) {
+        const ns = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("class", "diff-ratio-bar");
+        svg.setAttribute("viewBox", "0 0 38 4");
+        svg.setAttribute("preserveAspectRatio", "none");
+        svg.setAttribute("aria-hidden", "true");
+        const addW = Math.round(((fileObj.add || 0) / totalLines) * 38);
+        if (addW > 0) {
+          const r1 = document.createElementNS(ns, "rect");
+          r1.setAttribute("class", "diff-ratio-add-svg");
+          r1.setAttribute("x", "0");
+          r1.setAttribute("y", "0");
+          r1.setAttribute("width", String(addW));
+          r1.setAttribute("height", "4");
+          svg.appendChild(r1);
+        }
+        if (38 - addW > 0) {
+          const r2 = document.createElementNS(ns, "rect");
+          r2.setAttribute("class", "diff-ratio-del-svg");
+          r2.setAttribute("x", String(addW));
+          r2.setAttribute("y", "0");
+          r2.setAttribute("width", String(38 - addW));
+          r2.setAttribute("height", "4");
+          svg.appendChild(r2);
+        }
+        ratioBar = svg;
+      }
       return el(
         "details",
         { class: "diff-card", open: idx < 3 },
         el("summary", null,
           el("span", { class: "truncate", text: fileObj.file }),
           el("span", { class: "row-gap" },
+            ratioBar,
             fileObj.add ? el("span", { class: "stat-add", text: `+${fileObj.add}` }) : null,
             fileObj.del ? el("span", { class: "stat-del", text: `-${fileObj.del}` }) : null,
             icon("chevronDown", "ico-sm")

@@ -342,6 +342,68 @@
 .think-card[open] > summary .chev { transform: rotate(90deg); }
 .chev { transition: transform 0.14s ease; flex-shrink: 0; color: var(--fg-4); }
 
+.thinking-rays {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--accent);
+  animation: spin 1.05s linear infinite;
+}
+.pixel-twinkle {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 2.5px);
+  gap: 1.5px;
+  flex-shrink: 0;
+}
+.pixel-twinkle .px-d {
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 0.6px;
+  background: var(--accent);
+  animation: px-pulse 1.3s ease-in-out infinite;
+}
+.pixel-twinkle .px-d-1 { animation-delay: 0.12s; }
+.pixel-twinkle .px-d-2 { animation-delay: 0.24s; }
+.pixel-twinkle .px-d-3 { animation-delay: 0.36s; }
+.pixel-twinkle .px-d-4 { animation-delay: 0.48s; }
+@keyframes px-pulse {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 1; }
+}
+.risk-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: auto;
+}
+.risk-low { background: var(--ok-bg); color: var(--ok); }
+.risk-medium { background: var(--warn-bg); color: var(--warn); }
+.risk-high { background: var(--danger-bg); color: var(--danger); }
+.diff-ratio-bar {
+  display: inline-flex;
+  width: 38px;
+  height: 4px;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: var(--bg-elevated);
+  flex-shrink: 0;
+}
+.diff-ratio-add { height: 100%; background: var(--ok); }
+.diff-ratio-del { height: 100%; background: var(--danger); }
+.diff-ratio-add-svg { fill: var(--ok); }
+.diff-ratio-del-svg { fill: var(--danger); }
+.kbd-hint {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--fg-3);
+  padding: 1px 5px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-default);
+  background: var(--bg-grouped);
+}
 .thinking-dots {
   display: inline-flex;
   align-items: center;
@@ -675,6 +737,21 @@
   mask-image: linear-gradient(to right, #000 88%, transparent 100%);
 }
 .composer-meta-tools::-webkit-scrollbar { display: none; }
+@media (max-width: 599px) {
+  .composer-toolbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .composer-meta-tools {
+    flex: 1 0 100%;
+    padding-right: 0;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .composer-send-tools {
+    margin-left: auto;
+  }
+}
 @media (min-width: 600px) {
   .composer-meta-tools {
     padding-right: 0;

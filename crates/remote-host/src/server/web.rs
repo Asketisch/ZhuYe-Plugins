@@ -19,6 +19,7 @@ const HIGHLIGHT_JS: &str = include_str!("web/highlight.js");
 const ICONS_JS: &str = include_str!("web/icons.js");
 const MARKDOWN_JS: &str = include_str!("web/markdown.js");
 const MODALS_JS: &str = include_str!("web/modals.js");
+const MOTION_JS: &str = include_str!("web/motion.js");
 const TERMINAL_JS: &str = include_str!("web/terminal.js");
 const MANIFEST_JSON: &str = include_str!("web/manifest.webmanifest");
 const ICON_SVG: &str = include_str!("web/icon.svg");
@@ -41,6 +42,7 @@ pub(super) fn is_web_shell_path(path: &str) -> bool {
             | "/mobile/icons.js"
             | "/mobile/markdown.js"
             | "/mobile/modals.js"
+            | "/mobile/motion.js"
             | "/mobile/terminal.js"
             | "/mobile/manifest.webmanifest"
             | "/mobile/icon.svg"
@@ -68,6 +70,7 @@ fn asset_entry(path: &str) -> Option<(&'static str, &'static [u8], bool)> {
         "/mobile/icons.js" => Some((js, ICONS_JS.as_bytes(), false)),
         "/mobile/markdown.js" => Some((js, MARKDOWN_JS.as_bytes(), false)),
         "/mobile/modals.js" => Some((js, MODALS_JS.as_bytes(), false)),
+        "/mobile/motion.js" => Some((js, MOTION_JS.as_bytes(), false)),
         "/mobile/terminal.js" => Some((js, TERMINAL_JS.as_bytes(), false)),
         "/mobile/manifest.webmanifest" | "/manifest.webmanifest" => Some((
             "application/manifest+json; charset=utf-8",

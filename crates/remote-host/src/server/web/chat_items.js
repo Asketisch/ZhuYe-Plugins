@@ -3,6 +3,7 @@
 import { highlightToFragment } from "/mobile/highlight.js";
 import { icon } from "/mobile/icons.js";
 import { renderMarkdownInto } from "/mobile/markdown.js";
+import { animateNumber, createPixelTwinkle, createThinkingSpinner } from "/mobile/motion.js";
 
 export function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -173,15 +174,20 @@ export function createThinkingCard(initialText = "", isLive = false) {
   let raw = initialText || "";
   let userPinned = false;
   const startedAt = Date.now();
-  const label = el("span", { text: isLive ? "思考中…" : "思考过程" });
-  const dots = el("span", { class: `thinking-dots${isLive ? "" : " hidden"}` },
-    el("span"), el("span"), el("span")
+  const label = el("span", {
+    class: isLive ? "shimmer-text" : "",
+    text: isLive ? "思考中…" : "思考过程",
+  });
+  const spinnerSlot = el("span", { class: `row-gap${isLive ? "" : " hidden"}` },
+    createThinkingSpinner(),
+    createPixelTwinkle()
   );
+  const doneIcon = el("span", { class: isLive ? "hidden" : "row-gap" }, icon("check", "ico-sm"));
   const summary = el("summary", null,
     icon("chevronRight", "chev ico-sm"),
-    icon("sparkles", "ico-sm"),
-    label,
-    dots
+    spinnerSlot,
+    doneIcon,
+    label
   );
   const body = el("div", { class: "think-body", text: raw });
   const details = el("details", { class: "think-card", open: isLive }, summary, body);
@@ -207,7 +213,9 @@ export function createThinkingCard(initialText = "", isLive = false) {
     },
     finish() {
       if (timer) { clearInterval(timer); timer = null; }
-      dots.classList.add("hidden");
+      spinnerSlot.classList.add("hidden");
+      doneIcon.classList.remove("hidden");
+      label.classList.remove("shimmer-text");
       const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
       label.textContent = Number(sec) >= 0.5 ? `思考过程 · ${sec}s` : "思考过程";
       if (!userPinned) details.open = false;
@@ -275,7 +283,13 @@ export function createToolCard({ toolName, args, phase = "running", elapsedMs = 
       stateSlot.classList.add("ok");
       stateSlot.replaceChildren(icon("check", "ico-sm"));
     }
-    if (ms !== null && ms !== undefined) elapsedEl.textContent = `${ms}ms`;
+    if (ms !== null && ms !== undefined) {
+      if (nextPhase === "done") {
+        animateNumber(elapsedEl, ms, { duration: 360, format: (v) => `${Math.round(v)}ms` });
+      } else {
+        elapsedEl.textContent = `${ms}ms`;
+      }
+    }
   }
 
   setStatus(phase, isError, elapsedMs);
@@ -299,6 +313,14 @@ export function createToolCard({ toolName, args, phase = "running", elapsedMs = 
   };
 }
 
+function riskBadge(risk) {
+  const r = String(risk || "").toLowerCase();
+  if (r === "high") return el("span", { class: "risk-pill risk-high", text: "高风险" });
+  if (r === "medium") return el("span", { class: "risk-pill risk-medium", text: "中风险" });
+  if (r === "low") return el("span", { class: "risk-pill risk-low", text: "低风险" });
+  return null;
+}
+
 export function renderPendingDock(dockEl, pendingMap, { writable, sendOp }) {
   dockEl.replaceChildren();
   for (const p of pendingMap.values()) {
@@ -312,7 +334,7 @@ export function renderPendingDock(dockEl, pendingMap, { writable, sendOp }) {
       const reasonInput = el("input", { class: "field", type: "text", placeholder: "拒绝原因（可选）" });
       const bodyPre = el("pre", { class: "pending-body" });
       renderFormattedPre(bodyPre, extractTextFromContent(payload.args || payload.decision_preview || p.summary || ""));
-      card.appendChild(el("div", { class: "pending-head" }, icon("shield", "ico-sm"), el("span", { text: label })));
+      card.appendChild(el("div", { class: "pending-head" }, icon("shield", "ico-sm"), el("span", { text: label }), riskBadge(kind.risk || payload.risk || p.risk)));
       card.appendChild(bodyPre);
       if (writable) {
         card.appendChild(reasonInput);
@@ -328,7 +350,8 @@ export function renderPendingDock(dockEl, pendingMap, { writable, sendOp }) {
               type: "button",
               text: "拒绝",
               onClick: () => sendOp(mkOp({ deny: { reason: reasonInput.value.trim() || "用户在移动端拒绝" } })),
-            })
+            }),
+            el("span", { class: "kbd-hint desktop-only", text: "Esc / Ctrl+↵" })
           )
         );
       }

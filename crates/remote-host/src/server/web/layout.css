@@ -247,13 +247,29 @@ svg.ico-lg { width: 20px; height: 20px; }
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.14s ease, color 0.14s ease;
+  position: relative;
+  z-index: 1;
+  transition: color 0.16s var(--ease-out);
 }
 .seg-btn:hover { color: var(--fg-1); }
 .seg-btn.active {
-  background: var(--bg-surface);
+  background: transparent;
   color: var(--fg-1);
+}
+.seg-nav {
+  position: relative;
+}
+.seg-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  border-radius: 6px;
+  background: var(--bg-surface);
   box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  z-index: 0;
+  transition: transform 0.28s var(--ease-spring), width 0.24s var(--ease-out), opacity 0.14s ease;
 }
 
 /* Mavis-style connector connection dots */
@@ -558,33 +574,120 @@ svg.ico-lg { width: 20px; height: 20px; }
   word-break: break-all;
 }
 
-/* Toast */
-.toast {
+/* Toast Stack (affectUI Pro inspired: stacked deck, hover fan-out, countdown bar) */
+.toast-stack {
   position: fixed;
   left: 50%;
   bottom: calc(var(--tabbar-h) + 18px + var(--safe-bottom));
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 8px;
+  z-index: 95;
+  width: min(92vw, 380px);
+  pointer-events: none;
+}
+.toast-item {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px 11px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-strong);
   background: var(--bg-elevated);
   color: var(--fg-1);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-pill);
-  padding: 8px 16px;
-  font-size: 12.5px;
-  font-weight: 500;
   box-shadow: var(--shadow-pop);
-  z-index: 95;
-  max-width: min(90vw, 420px);
-  text-align: center;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
-  animation: toast-in 0.16s var(--ease-out) both;
+  pointer-events: auto;
+  animation: toast-rise 0.22s var(--ease-spring) both;
+  transition: transform 0.18s var(--ease-out), opacity 0.18s var(--ease-out);
 }
-.toast.toast-ok { border-color: rgba(48, 209, 88, 0.4); }
-.toast.toast-err { border-color: rgba(247, 54, 70, 0.45); color: var(--danger); }
-@keyframes toast-in {
-  from { opacity: 0; transform: translate(-50%, 6px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
+.toast-item.is-leaving { opacity: 0; transform: translateY(8px) scale(0.96); }
+.toast-item.toast-ok { border-color: rgba(63, 185, 80, 0.42); }
+.toast-item.toast-err { border-color: rgba(248, 81, 73, 0.46); }
+.toast-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--accent);
+}
+.toast-ok .toast-dot { background: var(--ok); }
+.toast-err .toast-dot { background: var(--danger); }
+.toast-text { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 500; }
+.toast-close {
+  border: none;
+  background: transparent;
+  color: var(--fg-3);
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: 15px;
+  line-height: 1;
+}
+.toast-close:hover { color: var(--fg-1); }
+.toast-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  background: var(--accent);
+  opacity: 0.72;
+  transform-origin: left center;
+  animation-name: toast-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+.toast-ok .toast-bar { background: var(--ok); }
+.toast-err .toast-bar { background: var(--danger); }
+@keyframes toast-rise {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes toast-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+/* Shimmer Loader (viewport-synced shared sweep) */
+.skeleton {
+  display: block;
+  border-radius: var(--r-sm);
+  background: linear-gradient(
+    90deg,
+    var(--bg-surface) 0%,
+    var(--bg-elevated) 42%,
+    rgba(255, 255, 255, 0.08) 50%,
+    var(--bg-elevated) 58%,
+    var(--bg-surface) 100%
+  );
+  background-size: 200% 100%;
+  background-attachment: fixed;
+  animation: shimmer-sweep 2.1s linear infinite;
+}
+.shimmer-text {
+  background: linear-gradient(90deg, var(--fg-3) 0%, var(--fg-1) 48%, var(--fg-3) 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer-sweep 2.0s linear infinite;
+}
+@keyframes shimmer-sweep {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .shimmer-text { color: var(--fg-2); background: none; }
 }
 
 .empty-state {

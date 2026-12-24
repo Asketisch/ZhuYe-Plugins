@@ -12,6 +12,7 @@ import {
 } from "/mobile/chat_items.js";
 import { hydrateIcons, icon } from "/mobile/icons.js";
 import { openPromptModal, openWorkspacePickerModal } from "/mobile/modals.js";
+import { createToastStack, scrambleText, staggerReveal, syncSegIndicator } from "/mobile/motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -42,13 +43,10 @@ const state = {
   lastLagReloadAt: 0,
 };
 
-let toastTimer = null;
+let toastStack = null;
 function toast(msg, kind = "info") {
-  const node = $("toast");
-  node.textContent = msg;
-  node.className = `toast${kind === "ok" ? " toast-ok" : kind === "err" ? " toast-err" : ""}`;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => node.classList.add("hidden"), 2600);
+  if (!toastStack) toastStack = createToastStack($("toast-stack"));
+  toastStack.show(msg, kind, kind === "err" ? 4200 : 2800);
 }
 
 function applyTheme(pref) {
@@ -70,7 +68,14 @@ function initTheme() {
 function setConn(status, sub) {
   const dots = $("conn-dots");
   dots.setAttribute("data-state", status);
-  if (sub !== undefined) $("topbar-sub").textContent = sub;
+  if (sub !== undefined) {
+    const subEl = $("topbar-sub");
+    if (status === "ok" && subEl.textContent !== sub) {
+      scrambleText(subEl, sub, { duration: 320 });
+    } else {
+      subEl.textContent = sub;
+    }
+  }
 }
 
 function showAuthModal(show, errMsg) {
@@ -133,6 +138,7 @@ function switchTab(name) {
   document.querySelectorAll(".seg-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === target);
   });
+  syncSegIndicator(document.querySelector(".seg-nav"));
   document.querySelectorAll(".view").forEach((v) => {
     v.classList.toggle("active", v.id === `view-${target}`);
   });
@@ -638,6 +644,7 @@ function renderSessions() {
       return;
     }
     box.replaceChildren(...items.map(builder));
+    staggerReveal(box.children, { stepMs: 28, maxDelayMs: 220, durationMs: 220, y: 5 });
   };
 
   fillList("live-sessions-list", state.liveSessions, buildLiveCard, "暂无打开的实时会话");
@@ -688,10 +695,11 @@ async function refreshAll() {
     const boot = await apiGet("/mobile/api/bootstrap");
     state.bootstrap = boot;
     const hostLabel = boot.host_name || boot.dns_name || "Desktop";
-    $("sb-host").textContent = `${hostLabel} · v${boot.version}`;
+    const verSuffix = boot.version ? ` · v${boot.version}` : "";
+    $("sb-host").textContent = `${hostLabel}${verSuffix}`;
     $("btn-logout").classList.toggle("hidden", !boot.auth_required);
     $("btn-logout-sb").classList.toggle("hidden", !boot.auth_required);
-    setConn("ok", `${hostLabel} · v${boot.version}`);
+    setConn("ok", `${hostLabel}${verSuffix}`);
 
     const [live, workspaces] = await Promise.all([
       apiGet("/mobile/api/live-sessions").catch(() => []),
@@ -880,6 +888,7 @@ function bindEvents() {
 
   window.addEventListener("resize", () => {
     if (isDesktop() && state.activeTab === "sessions") switchTab("chat");
+    syncSegIndicator(document.querySelector(".seg-nav"));
   });
 
   if (window.visualViewport) {
@@ -893,4 +902,5 @@ initTheme();
 bindEvents();
 initVoice();
 if (isDesktop()) switchTab("chat");
+requestAnimationFrame(() => syncSegIndicator(document.querySelector(".seg-nav")));
 refreshAll();
