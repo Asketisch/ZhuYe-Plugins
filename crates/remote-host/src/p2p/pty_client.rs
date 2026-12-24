@@ -25,8 +25,10 @@ pub enum WsPtyFrame {
     Error { msg: String },
 }
 
+const WS_PTY_TX_CAP: usize = 256;
+
 struct WsPtyEntry {
-    tx: mpsc::UnboundedSender<WsPtyFrame>,
+    tx: mpsc::Sender<WsPtyFrame>,
     cancel: CancellationToken,
 }
 
@@ -69,7 +71,7 @@ pub async fn start_ws_pty(
     let (ws, _) = connect_async(req)
         .await
         .map_err(|e| format!("连接 Tailscale 远程终端失败: {e}"))?;
-    let (tx, mut rx) = mpsc::unbounded_channel::<WsPtyFrame>();
+    let (tx, mut rx) = mpsc::channel::<WsPtyFrame>(WS_PTY_TX_CAP);
     let cancel = CancellationToken::new();
     let cancel_task = cancel.clone();
     let id_c = id.clone();
@@ -136,8 +138,11 @@ pub fn try_write(id: &str, data_b64: String) -> Option<Result<(), String>> {
     Some(
         entry
             .tx
-            .send(WsPtyFrame::Input { data_b64 })
-            .map_err(|_| "Tailscale PTY 通道已关闭".to_string()),
+            .try_send(WsPtyFrame::Input { data_b64 })
+            .map_err(|e| match e {
+                mpsc::error::TrySendError::Full(_) => "Tailscale PTY 发送队列已满".to_string(),
+                mpsc::error::TrySendError::Closed(_) => "Tailscale PTY 通道已关闭".to_string(),
+            }),
     )
 }
 
@@ -147,8 +152,11 @@ pub fn try_resize(id: &str, cols: u16, rows: u16) -> Option<Result<(), String>> 
     Some(
         entry
             .tx
-            .send(WsPtyFrame::Resize { cols, rows })
-            .map_err(|_| "Tailscale PTY 通道已关闭".to_string()),
+            .try_send(WsPtyFrame::Resize { cols, rows })
+            .map_err(|e| match e {
+                mpsc::error::TrySendError::Full(_) => "Tailscale PTY 调整尺寸队列已满".to_string(),
+                mpsc::error::TrySendError::Closed(_) => "Tailscale PTY 通道已关闭".to_string(),
+            }),
     )
 }
 

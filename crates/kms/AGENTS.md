@@ -22,7 +22,7 @@
 | `src/platform/mod.rs` | 平台 I/O 后端分派;两套实现的语义差异由本层吸收,上层只面对同一套语义 |
 | `src/platform/unix/` | Unix 后端:目录句柄 + `rustix` openat 相对操作(`admin` 建/删、`browse` 列举、`page` 读写;`platform/unix/page/tests.rs` 锁定目录替换攻击场景) |
 | `src/platform/windows/` | Windows 后端:不允许删除共享的目录句柄固定路径 + 重解析点校验(同 admin/browse/page 三分) |
-| `src/bin/zhuye-kms-server.rs` | MCP stdio server(`kms_*` 工具面),手写 JSON-RPC,stdout 只出协议响应 |
+| `src/bin/zhuye-kms-server.rs` | MCP stdio server(`kms_*` 工具面),手写 JSON-RPC,stdout 只出协议响应；`kms_search` 限 64 KiB 行级截断，`dispatch_tool` 兜底 128 KiB UTF-8 安全截断 |
 
 ## 本地契约与同步点
 

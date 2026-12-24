@@ -229,11 +229,11 @@ pub async fn run_sidecar_client(addr: &str, expected_token: &str) -> Result<(), 
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
+    use sha2::{Digest, Sha256};
+    let da = Sha256::digest(a);
+    let db = Sha256::digest(b);
     let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
+    for (&x, &y) in da.iter().zip(db.iter()) {
         diff |= x ^ y;
     }
     diff == 0

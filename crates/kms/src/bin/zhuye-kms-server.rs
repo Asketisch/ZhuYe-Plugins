@@ -181,14 +181,30 @@ fn dispatch_tool(params: &Value, manager: &KnowledgeManager) -> Value {
     };
     match result {
         Ok(text) => json!({
-            "content": [{"type": "text", "text": text}],
+            "content": [{"type": "text", "text": cap_mcp_text(&text, MAX_MCP_OUTPUT_BYTES)}],
             "isError": false,
         }),
         Err(err) => json!({
-            "content": [{"type": "text", "text": err}],
+            "content": [{"type": "text", "text": cap_mcp_text(&err, MAX_MCP_OUTPUT_BYTES)}],
             "isError": true,
         }),
     }
+}
+
+const MAX_SEARCH_OUTPUT_BYTES: usize = 64 * 1024;
+const MAX_MCP_OUTPUT_BYTES: usize = 128 * 1024;
+
+fn cap_mcp_text(raw: &str, max_bytes: usize) -> String {
+    if raw.len() <= max_bytes {
+        return raw.to_string();
+    }
+    let suffix = "\n…（输出超过字节上限，已截断）";
+    let budget = max_bytes.saturating_sub(suffix.len());
+    let mut end = budget.min(raw.len());
+    while end > 0 && !raw.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{suffix}", &raw[..end])
 }
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -248,20 +264,59 @@ fn tool_get_page(args: &Value, manager: &KnowledgeManager) -> Result<String, Str
     Ok(out)
 }
 
+fn format_search_hits(hits: &[zhuye_kms::SearchResult], query: &str, max_bytes: usize) -> String {
+    if hits.is_empty() {
+        return format!("(无命中:{query})");
+    }
+    let total_hits = hits.len();
+    let mut out = format!("{total_hits} 处命中:\n");
+    let mut truncated = false;
+    let mut shown_hits = 0usize;
+    let mut dropped_lines = 0usize;
+    for (idx, h) in hits.iter().enumerate() {
+        let header = format!("== {}/{} ==\n", h.wiki, h.page);
+        let suffix_reserve = 96;
+        if out.len() + header.len() + suffix_reserve > max_bytes {
+            truncated = true;
+            let remaining = total_hits - idx;
+            out.push_str(&format!(
+                "…（结果超过字节上限，剩余 {remaining} 处命中未展示，请缩小检索词）"
+            ));
+            break;
+        }
+        out.push_str(&header);
+        shown_hits += 1;
+        for (line_idx, line) in h.lines.iter().enumerate() {
+            let formatted = format!("  {line}\n");
+            if out.len() + formatted.len() + suffix_reserve > max_bytes {
+                truncated = true;
+                dropped_lines = h.lines.len() - line_idx;
+                let remaining_hits = total_hits - idx - 1;
+                if remaining_hits > 0 {
+                    out.push_str(&format!(
+                        "…（结果超过字节上限，当前页省略 {dropped_lines} 行且剩余 {remaining_hits} 处命中未展示，请缩小检索词）"
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        "…（结果超过字节上限，当前页省略 {dropped_lines} 行，请缩小检索词）"
+                    ));
+                }
+                break;
+            }
+            out.push_str(&formatted);
+        }
+        if truncated {
+            break;
+        }
+    }
+    let _ = (shown_hits, dropped_lines);
+    out
+}
+
 fn tool_search(args: &Value, manager: &KnowledgeManager) -> Result<String, String> {
     let query = str_arg(args, "query")?;
     let hits = manager.search(query).map_err(e2s)?;
-    if hits.is_empty() {
-        return Ok(format!("(无命中:{query})"));
-    }
-    let mut out = format!("{} 处命中:\n", hits.len());
-    for h in hits {
-        out.push_str(&format!("== {}/{} ==\n", h.wiki, h.page));
-        for line in h.lines {
-            out.push_str(&format!("  {line}\n"));
-        }
-    }
-    Ok(out)
+    Ok(format_search_hits(&hits, query, MAX_SEARCH_OUTPUT_BYTES))
 }
 
 fn tool_create_wiki(args: &Value, manager: &KnowledgeManager) -> Result<String, String> {
@@ -346,4 +401,33 @@ fn tool_dream(args: &Value, manager: &KnowledgeManager) -> Result<String, String
 
 fn e2s(e: zhuye_kms::KmsError) -> String {
     e.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_hits_respect_byte_budget_and_report_remaining() {
+        let hits: Vec<zhuye_kms::SearchResult> = (0..50)
+            .map(|i| zhuye_kms::SearchResult {
+                wiki: "w".into(),
+                page: format!("page-{i}.md"),
+                line_count: 1,
+                lines: vec!["x".repeat(200)],
+            })
+            .collect();
+        let text = format_search_hits(&hits, "x", 1024);
+        assert!(text.len() <= 1024 + 128, "len={}", text.len());
+        assert!(text.contains("剩余"), "expected remaining hint: {text}");
+        assert!(text.contains("未展示"), "expected truncated hint: {text}");
+    }
+
+    #[test]
+    fn cap_mcp_text_cuts_at_utf8_boundary() {
+        let raw = "烛".repeat(100);
+        let capped = cap_mcp_text(&raw, 120);
+        assert!(capped.len() <= 120);
+        assert!(capped.contains("已截断"));
+    }
 }

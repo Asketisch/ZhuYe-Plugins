@@ -25,7 +25,7 @@
 | `src/pipeline/consolidate.rs` | `bm25` 预聚簇 + 语义合并/取代/冲突检测 |
 | `src/store_bridge.rs` | 对接 `memory` 双后端（File/SQLite），自动写禁止复活墓碑 |
 | `src/staging.rs` | `~/.zhuye/memory-distill/staging/` 候选与整理建议箱（原子写 + 审阅批准） |
-| `src/ipc.rs` | `$ZHUYE_HOME/run/memory-distill-endpoints/` 每实例本机 IPC（Unix 0600 / Windows 回环 token） |
+| `src/ipc.rs` | `$ZHUYE_HOME/run/memory-distill-endpoints/` 每实例本机 IPC（Unix 0600 / Windows 回环 token，SHA-256 定长摘要恒定时间比对） |
 | `src/mcp.rs` | MCP JSON-RPC 2.0 派发、`tools_json()` 清单与后台沉淀队列 |
 | `src/bin/zhuye-memory-distill-server.rs` | 常驻 MCP stdio server + IPC listener |
 | `src/bin/zhuye-memory-distill-hook.rs` | 轻量 `TurnSettled` Hook 客户端（无 C++ 依赖，永远 `exit 0`） |

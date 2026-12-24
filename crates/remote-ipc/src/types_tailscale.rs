@@ -314,7 +314,7 @@ pub struct LiveSessionSummary {
     pub pending_count: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<String>,
-    /// 仅当 `slot == "remote"` 时标记为只读提示。
+    /// `slot == "remote"` 或服务端关闭 `allow_remote_write` 时标记为只读提示。
     #[serde(default)]
     pub readonly: bool,
 }
