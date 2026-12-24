@@ -92,7 +92,7 @@ class CatalogSyncTest(unittest.TestCase):
         self.assertEqual(idx["repo"], "Asketisch/ZhuYe-Plugins")
         self.assertEqual(idx["catalog_release_tag"], "catalog")
         by_dir = {p["dir"]: p for p in idx["plugins"]}
-        self.assertEqual(by_dir["remote-connect"]["release_tag"], "remote-connect-v0.1.4")
+        self.assertEqual(by_dir["remote-connect"]["release_tag"], "remote-connect-v0.1.5")
         self.assertEqual(by_dir["browser"]["release_tag"], "browser-v0.2.0")
         self.assertEqual(by_dir["plugin-demo"]["name"], "demo")
         # builtin-metadata entries are catalog metadata only: no release tag, no downloadable assets
