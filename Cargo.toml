@@ -127,7 +127,8 @@ base64             = "0.23"
 
 [profile.release]
 lto = "thin"
-codegen-units = 1
+# 改用 16 codegen units 保留跨 crate thin LTO 优化，显著加速多插件批量发布编译
+codegen-units = 16
 strip = "symbols"
 
 [profile.release-fast]

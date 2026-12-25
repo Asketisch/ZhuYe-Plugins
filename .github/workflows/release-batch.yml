@@ -65,6 +65,7 @@ jobs:
         if: matrix.targets_key != 'any'
         with:
           key: release-${{ matrix.runner }}-${{ matrix.targets_key }}
+          cache-all-crates: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
