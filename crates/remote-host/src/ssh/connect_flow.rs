@@ -85,9 +85,9 @@ pub async fn probe_host_with_password(
     let (mut command, bin, guard) =
         prepare_ssh_command_with_opts(host, &probe_script, password, opts)?;
     command.stdin(Stdio::null());
-    let out = command
-        .output()
+    let out = tokio::time::timeout(Duration::from_secs(15), command.output())
         .await
+        .map_err(|_| "探测远端主机连通性超时".to_string())?
         .map_err(|e| spawn_error_message(&bin, e))?;
     drop(guard);
     if !out.status.success() {

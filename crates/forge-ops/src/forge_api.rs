@@ -30,6 +30,29 @@ fn build_client(
         .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))
 }
 
+async fn read_body_bounded(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+    reject_overflow: bool,
+) -> Result<String, String> {
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("读取响应体失败: {e}"))?
+    {
+        if zhuye_plugin_mcp::append_body_chunk_bounded(
+            &mut buf,
+            &chunk,
+            max_bytes,
+            reject_overflow,
+        )? {
+            break;
+        }
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
 async fn get_json(
     client: &Client,
     url: &str,
@@ -54,10 +77,12 @@ async fn get_json(
             "安全限制：Forge API 返回重定向 HTTP {status}，已拒绝跟随以防访问令牌泄露"
         ));
     }
-    let text = resp
-        .text()
-        .await
-        .map_err(|e| format!("读取响应体失败: {e}"))?;
+    let text = read_body_bounded(
+        resp,
+        zhuye_plugin_mcp::DEFAULT_MAX_HTTP_BODY_BYTES,
+        status.is_success(),
+    )
+    .await?;
     if !status.is_success() {
         let preview: String = text.chars().take(400).collect();
         let auth_hint = if matches!(status.as_u16(), 401 | 403)

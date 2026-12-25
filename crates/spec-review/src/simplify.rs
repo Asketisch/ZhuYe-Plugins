@@ -50,7 +50,11 @@ pub fn simplify_audit(
         let mut cmd = Command::new("git");
         cmd.arg("-C").arg(repo_root).arg("diff").arg("--unified=0");
         if let Some(b) = base_ref.filter(|s| !s.trim().is_empty()) {
-            cmd.arg(b);
+            // 阻断以 `-` 开头或含空白/控制字符的 ref 被 git 解析为选项。
+            if b.starts_with('-') || b.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                return Err(format!("无效的 Git ref：`{b}`"));
+            }
+            cmd.arg("--end-of-options").arg(b).arg("--");
         }
         let out = cmd
             .output()

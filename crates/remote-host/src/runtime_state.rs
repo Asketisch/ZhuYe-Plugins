@@ -261,11 +261,19 @@ pub fn base64_decode(input: &str) -> Option<Vec<u8>> {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.as_chunks::<4>().0 {
+    let chunks = bytes.as_chunks::<4>().0;
+    for (idx, chunk) in chunks.iter().enumerate() {
         let v0 = val(chunk[0])?;
         let v1 = val(chunk[1])?;
         let pad2 = chunk[2] == b'=';
         let pad3 = chunk[3] == b'=';
+        // 修复原因/依据：标准 Base64 禁止 `=X` 畸形填充以及在非末尾块出现 `=`。
+        if pad2 && !pad3 {
+            return None;
+        }
+        if (pad2 || pad3) && idx + 1 != chunks.len() {
+            return None;
+        }
         let v2 = if pad2 { 0 } else { val(chunk[2])? };
         let v3 = if pad3 { 0 } else { val(chunk[3])? };
         let n = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
@@ -278,4 +286,18 @@ pub fn base64_decode(input: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{base64_decode, base64_encode};
+
+    #[test]
+    fn base64_rejects_malformed_padding() {
+        assert_eq!(base64_decode(&base64_encode(b"hi!")).unwrap(), b"hi!");
+        assert_eq!(base64_decode(&base64_encode(b"hi")).unwrap(), b"hi");
+        assert_eq!(base64_decode(&base64_encode(b"h")).unwrap(), b"h");
+        assert!(base64_decode("AA=A").is_none());
+        assert!(base64_decode("AA==AAAA").is_none());
+    }
 }

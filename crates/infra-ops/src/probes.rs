@@ -1,30 +1,101 @@
 //! 跨平台系统健康检查、本地 TCP 端口与监听进程映射、Docker 与 K8s 安全诊断。
 
+use std::io::Read;
 use std::net::{SocketAddr, TcpStream};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::config::InfraConfig;
 
+const CMD_TIMEOUT_SECS: u64 = 15;
+const MAX_CMD_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+
+fn drain_pipe_bounded(pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut pipe = pipe;
+        let mut kept = Vec::new();
+        let mut chunk = [0u8; 8192];
+        loop {
+            match pipe.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if kept.len() < MAX_CMD_OUTPUT_BYTES {
+                        let take = n.min(MAX_CMD_OUTPUT_BYTES - kept.len());
+                        kept.extend_from_slice(&chunk[..take]);
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+        kept
+    })
+}
+
 fn run_cmd_bounded(prog: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(prog)
-        .args(args)
-        .output()
-        .map_err(|e| format!("无法执行 `{prog}`: {e}"))?;
-    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-    if out.status.success() {
+    let mut cmd = Command::new(prog);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("无法执行 `{prog}`: {e}"))?;
+    let idle = || std::thread::spawn(Vec::new);
+    let t_out = child.stdout.take().map_or_else(idle, drain_pipe_bounded);
+    let t_err = child.stderr.take().map_or_else(idle, drain_pipe_bounded);
+    let deadline = Instant::now() + Duration::from_secs(CMD_TIMEOUT_SECS);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                // 修复原因/依据：超时后不得 join 排空线程，避免继承了管道的孙进程阻塞返回。
+                drop((t_out, t_err));
+                return Err(format!(
+                    "`{prog} {}` 超过 {CMD_TIMEOUT_SECS} 秒未结束，已终止",
+                    args.join(" ")
+                ));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                drop((t_out, t_err));
+                return Err(format!("等待 `{prog}` 失败: {e}"));
+            }
+        }
+    };
+    let out_bytes = t_out.join().unwrap_or_default();
+    let err_bytes = t_err.join().unwrap_or_default();
+    let stdout = String::from_utf8_lossy(&out_bytes).into_owned();
+    let stderr = String::from_utf8_lossy(&err_bytes).into_owned();
+    if status.success() {
         Ok(stdout)
     } else {
         Err(format!(
-            "`{prog} {}` 退出 {}: {}",
+            "`{prog} {}` 退出 {status}: {}",
             args.join(" "),
-            out.status,
             stderr.trim()
         ))
     }
+}
+
+/// 校验 Docker / K8s 标识符参数，禁止空串、`-` 开头及控制/空白/注入字符。
+fn validate_cli_ident<'a>(raw: &'a str, label: &str) -> Result<&'a str, String> {
+    if raw.is_empty() {
+        return Err(format!("{label} 不能为空"));
+    }
+    if raw.starts_with('-') {
+        return Err(format!("安全限制：{label} `{raw}` 不得以 `-` 开头"));
+    }
+    if !raw.chars().all(|c| {
+        c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '/' | '@' | '+' | '-' | '=')
+    }) {
+        return Err(format!("安全限制：{label} `{raw}` 包含非法字符"));
+    }
+    Ok(raw)
 }
 
 fn tool_version(prog: &str, flag: &str) -> Option<String> {
@@ -188,14 +259,20 @@ pub fn inspect_docker(action: &str, target: Option<&str>, tail: usize) -> Result
             Ok(json!({ "compose": out }))
         }
         "logs" => {
-            let c = target.ok_or_else(|| "logs 操作需要 target（容器名或 ID）".to_string())?;
+            let c = validate_cli_ident(
+                target.ok_or_else(|| "logs 操作需要 target（容器名或 ID）".to_string())?,
+                "Docker 容器 target",
+            )?;
             let tail_str = tail.to_string();
-            let out = run_cmd_bounded("docker", &["logs", "--tail", &tail_str, c])?;
+            let out = run_cmd_bounded("docker", &["logs", "--tail", &tail_str, "--", c])?;
             Ok(json!({ "container": c, "tail": tail, "logs": out }))
         }
         "inspect" => {
-            let c = target.ok_or_else(|| "inspect 操作需要 target".to_string())?;
-            let out = run_cmd_bounded("docker", &["inspect", c])?;
+            let c = validate_cli_ident(
+                target.ok_or_else(|| "inspect 操作需要 target".to_string())?,
+                "Docker 容器 target",
+            )?;
+            let out = run_cmd_bounded("docker", &["inspect", "--", c])?;
             let mut val: Value = match serde_json::from_str(&out) {
                 Ok(v) => v,
                 Err(_) => Value::String(out),
@@ -239,8 +316,11 @@ pub fn run_docker_action(
     }
     let out = match action {
         "start" | "stop" | "restart" => {
-            let c = target.ok_or_else(|| format!("{action} 需要指定容器 target"))?;
-            run_cmd_bounded("docker", &[action, c])?
+            let c = validate_cli_ident(
+                target.ok_or_else(|| format!("{action} 需要指定容器 target"))?,
+                "Docker 容器 target",
+            )?;
+            run_cmd_bounded("docker", &[action, "--", c])?
         }
         "compose_up" => run_cmd_bounded("docker", &["compose", "up", "-d"])?,
         "compose_down" => run_cmd_bounded("docker", &["compose", "down"])?,
@@ -261,6 +341,13 @@ pub fn inspect_k8s(
     context: Option<&str>,
     cfg: &InfraConfig,
 ) -> Result<Value, String> {
+    let context = context
+        .map(|c| validate_cli_ident(c, "K8s context"))
+        .transpose()?;
+    let namespace = namespace
+        .map(|n| validate_cli_ident(n, "K8s namespace"))
+        .transpose()?;
+
     let allowed = cfg.allowed_contexts();
     if !allowed.is_empty() {
         let effective_ctx = match context {
@@ -295,17 +382,24 @@ pub fn inspect_k8s(
             "--sort-by=.lastTimestamp".into(),
         ]),
         "logs" => {
-            let pod = target.ok_or_else(|| "logs 需要 target (pod 名)".to_string())?;
+            let pod = validate_cli_ident(
+                target.ok_or_else(|| "logs 需要 target (pod 名)".to_string())?,
+                "K8s pod target",
+            )?;
             args.extend([
                 "logs".into(),
                 "--tail".into(),
                 cfg.default_log_tail.to_string(),
+                "--".into(),
                 pod.into(),
             ]);
         }
         "describe" => {
-            let res = target.ok_or_else(|| "describe 需要 target (如 pod/xxx)".to_string())?;
-            args.extend(["describe".into(), res.into()]);
+            let res = validate_cli_ident(
+                target.ok_or_else(|| "describe 需要 target (如 pod/xxx)".to_string())?,
+                "K8s describe target",
+            )?;
+            args.extend(["describe".into(), "--".into(), res.into()]);
         }
         other => {
             return Err(format!(
@@ -316,4 +410,23 @@ pub fn inspect_k8s(
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = run_cmd_bounded("kubectl", &arg_refs)?;
     Ok(json!({ "action": action, "output": out }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_ident_validation_blocks_flags_and_control_chars() {
+        assert_eq!(
+            validate_cli_ident("web-1_prod.2", "c").unwrap(),
+            "web-1_prod.2"
+        );
+        assert_eq!(validate_cli_ident("pod/my-pod", "p").unwrap(), "pod/my-pod");
+        assert!(validate_cli_ident("-f", "c").is_err());
+        assert!(validate_cli_ident("--all-namespaces", "ns").is_err());
+        assert!(validate_cli_ident("foo\0bar", "c").is_err());
+        assert!(validate_cli_ident("foo bar", "c").is_err());
+        assert!(validate_cli_ident("", "c").is_err());
+    }
 }

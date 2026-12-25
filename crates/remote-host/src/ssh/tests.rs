@@ -73,6 +73,10 @@ fn bootstrap_script_prefers_gh_proxy_and_submodule_tag() {
     let script = script_with_accel(&accel, "0.1.27");
     assert!(script.contains("PIN_TAG=\"v0.1.27\""));
     assert!(script.contains("https://gh-proxy.com/"));
+    assert!(script.contains("[ -z \"$EXPECTED_SHA\" ]"));
+    assert!(script.contains("exit 6"));
+    assert!(script.contains("command -v sha256sum"));
+    assert!(script.contains("command -v shasum"));
 }
 
 #[test]

@@ -2,14 +2,18 @@
 
 use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 use std::process::Stdio;
 
 use tokio::io::AsyncWriteExt;
 use zhuye_remote_ipc::{HostKeyCheckOutcome, HostKeyFingerprint, RemoteHost};
 
+#[cfg(test)]
+use super::transport::SSH_BIN_ENV;
 use super::transport::{
-    SSH_BIN_ENV, ensure_known_hosts_file, known_hosts_path, resolve_ssh_tool, validate_ssh_target,
+    ensure_known_hosts_file, known_hosts_path, resolve_ssh_tool, validate_ssh_target,
 };
 use crate::win_process::apply_windows_no_window_tokio;
 
@@ -23,6 +27,8 @@ pub fn known_hosts_entry(host: &str, port: u16) -> String {
     }
 }
 
+// 修复原因/依据：生产环境绝不得因同目录缺少 ssh-keyscan 而跳过主机公钥校验，该桩判断仅限单元测试使用。
+#[cfg(test)]
 fn is_stub_ssh_without_keyscan(host: &RemoteHost) -> bool {
     let custom_ssh = host
         .ssh_bin
@@ -71,7 +77,8 @@ async fn lookup_local_keys(entry: &str, kh_path: &Path, override_bin: Option<&st
     let keygen = resolve_ssh_tool("ssh-keygen", override_bin);
     let mut cmd = tokio::process::Command::new(&keygen);
     apply_windows_no_window_tokio(&mut cmd);
-    cmd.args(["-F", entry, "-f"])
+    cmd.kill_on_drop(true)
+        .args(["-F", entry, "-f"])
         .arg(kh_path)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -98,7 +105,7 @@ async fn scan_remote_fingerprints(
     let keyscan = resolve_ssh_tool("ssh-keyscan", host.ssh_bin.as_deref());
     let mut scan_cmd = tokio::process::Command::new(&keyscan);
     apply_windows_no_window_tokio(&mut scan_cmd);
-    scan_cmd.args(["-T", "5"]);
+    scan_cmd.kill_on_drop(true).args(["-T", "5"]);
     if host.port != 22 {
         scan_cmd.args(["-p", &host.port.to_string()]);
     }
@@ -127,6 +134,7 @@ async fn scan_remote_fingerprints(
     let mut fp_cmd = tokio::process::Command::new(&keygen);
     apply_windows_no_window_tokio(&mut fp_cmd);
     fp_cmd
+        .kill_on_drop(true)
         .args(["-lf", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -173,6 +181,7 @@ async fn scan_remote_fingerprints(
 pub async fn inspect_host_key(host: &RemoteHost) -> Result<HostKeyCheckOutcome, String> {
     validate_ssh_target(&host.host)?;
     let entry = known_hosts_entry(&host.host, host.port);
+    #[cfg(test)]
     if is_stub_ssh_without_keyscan(host) {
         let kh = known_hosts_path()
             .map(|p| p.to_string_lossy().into_owned())
@@ -222,6 +231,7 @@ pub async fn inspect_host_key(host: &RemoteHost) -> Result<HostKeyCheckOutcome, 
 
 /// 若主机密钥未信任或变更，返回明确阻断错误。
 pub async fn ensure_host_trusted_for_cli(host: &RemoteHost) -> Result<Option<String>, String> {
+    #[cfg(test)]
     if is_stub_ssh_without_keyscan(host) {
         return Ok(None);
     }

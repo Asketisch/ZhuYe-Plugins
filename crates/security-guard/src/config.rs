@@ -93,17 +93,18 @@ impl SecurityConfig {
         if !is_official && self.allow_private_networks {
             return Ok((parsed, Vec::new()));
         }
-        if is_blocked_hostname(host) {
+        let clean_host = host.trim_end_matches('.');
+        if is_blocked_hostname(clean_host) {
             return Err(format!("安全策略拦截了内网/本地 OSV 主机 `{host}`"));
         }
-        if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        if let Ok(ip) = clean_host.trim_matches(['[', ']']).parse::<IpAddr>() {
             if is_restricted_ip(ip) {
                 return Err(format!("安全策略拦截了私有/回环 OSV IP `{ip}`"));
             }
             return Ok((parsed, Vec::new()));
         }
         let port = parsed.port_or_known_default().unwrap_or(443);
-        let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+        let addrs: Vec<SocketAddr> = tokio::net::lookup_host((clean_host, port))
             .await
             .map_err(|e| format!("DNS 解析 `{host}` 失败: {e}"))?
             .collect();

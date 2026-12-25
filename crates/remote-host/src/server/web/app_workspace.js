@@ -74,8 +74,14 @@ export function createWorkspaceAndTerminal(ctx) {
   let termFontPx = 12.5;
   let termRaf = null;
   const termScreen = createTerminalScreen(800);
-  const utf8Dec = new TextDecoder("utf-8", { fatal: false });
+  let utf8Dec = new TextDecoder("utf-8", { fatal: false });
   const utf8Enc = new TextEncoder();
+  let lastWs = "";
+  let dirLoadSeq = 0;
+
+  function resetUtf8Dec() {
+    utf8Dec = new TextDecoder("utf-8", { fatal: false });
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -148,6 +154,12 @@ export function createWorkspaceAndTerminal(ctx) {
 
   function refreshWorkspaceView() {
     const ws = ctx.getWorkspace();
+    if (ws !== lastWs) {
+      // 切换工作区时重置相对路径，防止沿用旧工作区目录导致越界或错误刷新。
+      curRel = "";
+      editingFile = null;
+      lastWs = ws || "";
+    }
     $("ws-label").textContent = ws ? ws.split(/[\\/]/).filter(Boolean).pop() || ws : "未选择工作区";
     $("ws-label").title = ws || "";
     const writable = ctx.canWrite();
@@ -167,10 +179,14 @@ export function createWorkspaceAndTerminal(ctx) {
   async function loadDir(relPath) {
     const ws = ctx.getWorkspace();
     if (!ws) return;
+    const reqSeq = ++dirLoadSeq;
+    const reqWs = ws;
     curRel = relPath || "";
     renderBreadcrumbs();
     try {
-      const data = await ctx.apiPost("/v1/fs/list", { workspace: ws, path: curRel || null, max_depth: 1 });
+      const data = await ctx.apiPost("/v1/fs/list", { workspace: reqWs, path: curRel || null, max_depth: 1 });
+      // 丢弃过期或已切换工作区的目录响应，防止 DOM 被旧结果覆盖。
+      if (reqSeq !== dirLoadSeq || ctx.getWorkspace() !== reqWs) return;
       const items = Array.isArray(data) ? data : (data.entries || data.items || []);
       if (!items.length) {
         $("fs-list").replaceChildren(el("div", { class: "empty-state" }, icon("folderOpen"), el("span", { text: "目录为空" })));
@@ -200,6 +216,7 @@ export function createWorkspaceAndTerminal(ctx) {
       });
       $("fs-list").replaceChildren(...nodes);
     } catch (e) {
+      if (reqSeq !== dirLoadSeq || ctx.getWorkspace() !== reqWs) return;
       ctx.toast(`读取目录失败：${e.message}`, "err");
     }
   }
@@ -503,6 +520,7 @@ export function createWorkspaceAndTerminal(ctx) {
       try { ptyWs.close(); } catch (_) {}
       ptyWs = null;
     }
+    resetUtf8Dec();
     $("pty-status").textContent = "已断开";
     $("pty-status").className = "badge";
     $("btn-pty-connect").classList.remove("hidden");
@@ -514,6 +532,7 @@ export function createWorkspaceAndTerminal(ctx) {
     if (!ws) { ctx.toast("请先选择工作区"); return; }
     if (!ctx.canWrite() || !ctx.canShare()) { ctx.toast("当前桌面端未开启远程终端写入权限", "err"); return; }
     closePty();
+    resetUtf8Dec();
     termScreen.clear();
     $("pty-output").replaceChildren();
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -532,7 +551,8 @@ export function createWorkspaceAndTerminal(ctx) {
       try {
         const frame = JSON.parse(ev.data);
         if (frame.type === "output" && frame.data_b64) {
-          termScreen.push(utf8Dec.decode(base64ToBytes(frame.data_b64)));
+          // 流式 UTF-8 解码，避免跨 WS 帧切分多字节字符时出现乱码替换符。
+          termScreen.push(utf8Dec.decode(base64ToBytes(frame.data_b64), { stream: true }));
           scheduleTermRender();
         } else if (frame.type === "error") {
           termScreen.push(`\r\n\x1b[31m[错误] ${frame.msg || "pty error"}\x1b[0m\r\n`);
@@ -582,7 +602,7 @@ export function createWorkspaceAndTerminal(ctx) {
     $("btn-git-commit").addEventListener("click", commitGit);
     $("btn-pty-connect").addEventListener("click", connectPty);
     $("btn-pty-close").addEventListener("click", closePty);
-    $("btn-pty-clear").addEventListener("click", () => { termScreen.clear(); $("pty-output").replaceChildren(); });
+    $("btn-pty-clear").addEventListener("click", () => { resetUtf8Dec(); termScreen.clear(); $("pty-output").replaceChildren(); });
     $("btn-pty-copy").addEventListener("click", () => copyToClipboard(termScreen.getPlainText(), ctx.toast));
     $("btn-pty-zoom-in").addEventListener("click", () => setTermFont(termFontPx + 1));
     $("btn-pty-zoom-out").addEventListener("click", () => setTermFont(termFontPx - 1));

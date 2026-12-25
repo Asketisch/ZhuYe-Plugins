@@ -42,17 +42,20 @@ async fn run_ssh_script_with_stdin(
     if stdin_bytes.is_none() {
         cmd.stdin(Stdio::null());
     }
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
     let mut child = cmd.spawn().map_err(|e| spawn_error_message(&bin, e))?;
     if let Some(bytes) = stdin_bytes
         && let Some(mut stdin) = child.stdin.take()
     {
-        stdin
-            .write_all(bytes)
+        let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
+        tokio::time::timeout(remain, stdin.write_all(bytes))
             .await
+            .map_err(|_| "写入远端配置/凭据管道超时".to_string())?
             .map_err(|e| format!("写入远端配置/凭据管道失败: {e}"))?;
         let _ = stdin.shutdown().await;
     }
-    let out = tokio::time::timeout(std::time::Duration::from_secs(20), child.wait_with_output())
+    let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
+    let out = tokio::time::timeout(remain, child.wait_with_output())
         .await
         .map_err(|_| "同步远端模型配置超时".to_string())?
         .map_err(|e| format!("等待远端模型同步退出失败: {e}"))?;
@@ -145,8 +148,8 @@ pub async fn sync_local_models_to_remote(
         _ => return Err("宿主返回非预期 merged_toml 载荷".to_string()),
     };
 
-    // 3. 首次备份远端 config.toml，再以 0600 原子替换。
-    let write_script = "dir=\"${ZHUYE_HOME:-$HOME/.zhuye}\"; mkdir -p \"$dir\" && chmod 700 \"$dir\" && { [ ! -f \"$dir/config.toml\" ] || [ -f \"$dir/config.toml.bak\" ] || cp \"$dir/config.toml\" \"$dir/config.toml.bak\"; } && (umask 077; cat > \"$dir/config.toml.tmp\") && mv \"$dir/config.toml.tmp\" \"$dir/config.toml\"";
+    // 3. 首次备份远端 config.toml，再用唯一临时文件（mktemp + umask 077）原子替换，避免固定名竞态/符号链接攻击。
+    let write_script = "dir=\"${ZHUYE_HOME:-$HOME/.zhuye}\"; mkdir -p \"$dir\" && chmod 700 \"$dir\" && { [ ! -f \"$dir/config.toml\" ] || [ -f \"$dir/config.toml.bak\" ] || cp \"$dir/config.toml\" \"$dir/config.toml.bak\"; } && tmp=$(umask 077; mktemp \"$dir/.config.toml.tmp.XXXXXX\") && trap 'rm -f \"$tmp\"' EXIT && (umask 077; cat > \"$tmp\") && mv \"$tmp\" \"$dir/config.toml\" && trap - EXIT";
     run_ssh_script_with_stdin(
         host,
         password,

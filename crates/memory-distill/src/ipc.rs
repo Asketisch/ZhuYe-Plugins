@@ -7,11 +7,18 @@
 //!   并携带随机 32 字节 Hex Bearer Token；
 //! - 协议为单行 JSON 往返，客户端采用纯 `std` 阻塞 I/O + 严格短超时，Hook 二进制无需启动 tokio。
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// 单条 IPC 请求/响应最大字节数（64 KiB），防止畸形大行打爆内存。
+const MAX_IPC_LINE: usize = 64 * 1024;
+/// 服务端单连接读写超时，避免慢客户端阻塞 accept 循环。
+const SERVER_RW_TIMEOUT: Duration = Duration::from_millis(500);
+/// Hook 投递总预算，必须严格小于 `plugins/memory-distill/hooks/hooks.json` 的 2s 超时。
+const MAX_HOOK_IPC_BUDGET: Duration = Duration::from_millis(1500);
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -161,6 +168,8 @@ pub fn start_ipc_server(
                         break;
                     }
                     if let Ok(stream) = stream {
+                        let _ = stream.set_read_timeout(Some(SERVER_RW_TIMEOUT));
+                        let _ = stream.set_write_timeout(Some(SERVER_RW_TIMEOUT));
                         handle_stream(stream, None, &queue_tx);
                     }
                 }
@@ -202,6 +211,8 @@ pub fn start_ipc_server(
                         break;
                     }
                     if let Ok(stream) = stream {
+                        let _ = stream.set_read_timeout(Some(SERVER_RW_TIMEOUT));
+                        let _ = stream.set_write_timeout(Some(SERVER_RW_TIMEOUT));
                         handle_stream(stream, Some(&token), &queue_tx);
                     }
                 }
@@ -246,9 +257,22 @@ fn handle_stream<S: std::io::Read + std::io::Write>(
     expected_token: Option<&str>,
     queue_tx: &mpsc::Sender<TurnSettledIpcRequest>,
 ) {
-    let mut reader = BufReader::new(stream);
+    let mut reader = BufReader::new(stream).take((MAX_IPC_LINE + 1) as u64);
     let mut line = String::new();
-    if reader.read_line(&mut line).is_err() || line.trim().is_empty() {
+    let read_res = reader.read_line(&mut line);
+    let mut inner = reader.into_inner().into_inner();
+    if read_res.is_err() || line.trim().is_empty() {
+        return;
+    }
+    if line.len() > MAX_IPC_LINE {
+        let ack = TurnSettledIpcAck {
+            accepted: false,
+            reason: Some("payload_too_large".into()),
+        };
+        if let Ok(resp) = serde_json::to_string(&ack) {
+            let _ = writeln!(inner, "{resp}");
+            let _ = inner.flush();
+        }
         return;
     }
     let ack = match serde_json::from_str::<TurnSettledIpcRequest>(line.trim()) {
@@ -286,7 +310,6 @@ fn handle_stream<S: std::io::Read + std::io::Write>(
         },
     };
     if let Ok(resp) = serde_json::to_string(&ack) {
-        let mut inner = reader.into_inner();
         let _ = writeln!(inner, "{resp}");
         let _ = inner.flush();
     }
@@ -300,6 +323,8 @@ pub fn send_turn_settled(
     req: &TurnSettledIpcRequest,
     timeout: Duration,
 ) -> Result<TurnSettledIpcAck, String> {
+    // 所有候选端点共享同一截止时间，确保 Hook 总耗时严格低于 `hooks.json` 的 2s 超时。
+    let deadline = Instant::now() + timeout.min(MAX_HOOK_IPC_BUDGET);
     let dir = endpoints_dir(user_data_dir);
     let entries = std::fs::read_dir(&dir)
         .map_err(|e| format!("无法读取 IPC 端点目录 {}: {e}", dir.display()))?;
@@ -334,11 +359,17 @@ pub fn send_turn_settled(
 
     let mut last_err = String::new();
     for (_, meta_path, meta) in candidates {
+        let now = Instant::now();
+        if now >= deadline {
+            last_err = "已超出 memory-distill Hook IPC 总超时预算".into();
+            break;
+        }
+        let remaining = deadline - now;
         let mut outgoing = req.clone();
         if let EndpointTransport::Tcp { ref token, .. } = meta.transport {
             outgoing.token = Some(token.clone());
         }
-        match send_to_endpoint(&meta.transport, &outgoing, timeout) {
+        match send_to_endpoint(&meta.transport, &outgoing, remaining) {
             Ok(ack) => return Ok(ack),
             Err(SendAttemptError::DeadEndpoint(msg)) => {
                 // 清理已退出进程留下的僵尸端点元数据（若同 PID socket 存在也一并移除）。
@@ -419,11 +450,14 @@ fn roundtrip_line<S: std::io::Read + std::io::Write>(
     writeln!(stream, "{payload}")
         .and_then(|()| stream.flush())
         .map_err(|e| SendAttemptError::Other(format!("发送 IPC 请求失败: {e}")))?;
-    let mut reader = BufReader::new(stream);
+    let mut reader = BufReader::new(stream).take((MAX_IPC_LINE + 1) as u64);
     let mut resp_line = String::new();
     reader
         .read_line(&mut resp_line)
         .map_err(|e| SendAttemptError::Other(format!("读取 IPC 响应失败: {e}")))?;
+    if resp_line.len() > MAX_IPC_LINE {
+        return Err(SendAttemptError::Other("IPC 响应超过最大字节上限".into()));
+    }
     serde_json::from_str::<TurnSettledIpcAck>(resp_line.trim())
         .map_err(|e| SendAttemptError::Other(format!("解析 IPC 响应失败: {e}")))
 }

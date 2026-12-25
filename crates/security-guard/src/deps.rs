@@ -278,7 +278,19 @@ async fn query_osv_batch(deps: &[DepRecord], cfg: &SecurityConfig) -> Value {
         });
     }
 
-    let Ok(body) = resp.json::<Value>().await else {
+    let mut buf = Vec::new();
+    let mut resp = resp;
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        if let Err(e) = zhuye_plugin_mcp::append_body_chunk_bounded(
+            &mut buf,
+            &chunk,
+            zhuye_plugin_mcp::DEFAULT_MAX_HTTP_BODY_BYTES,
+            true,
+        ) {
+            return json!({ "enabled": true, "error": e, "vulnerabilities": [] });
+        }
+    }
+    let Ok(body) = serde_json::from_slice::<Value>(&buf) else {
         return json!({ "enabled": true, "error": "OSV 响应非有效 JSON", "vulnerabilities": [] });
     };
 

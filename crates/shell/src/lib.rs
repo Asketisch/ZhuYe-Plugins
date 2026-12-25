@@ -20,6 +20,8 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+#[cfg(unix)]
+use std::sync::atomic::AtomicI32;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
@@ -160,11 +162,11 @@ pub struct ShellSession {
     stdin: Arc<AsyncMutex<Option<tokio::process::ChildStdin>>>,
     signal: watch::Sender<u64>,
     kill_requested: AtomicBool,
-    /// Unix:独立进程组 ID(与首进程 PID 相等)。
-    /// 修复原因/依据:watcher 在首进程退出后会 take 走 `self.child`,把 pgid 独立持久化
-    /// 在 Option<Child> 之外后,后续 `kill` / `remove` 仍能按 `-pgid` 清理仍在运行的孤儿孙进程。
+    /// Unix:独立进程组 ID(与首进程 PID 相等，0 表示已终止/清空)。
+    /// 修复原因/依据：与 watcher 共享原子槽位，首进程退出回收后立即清理同组孙进程并置零，
+    /// 防止后续 `kill()` / `Drop` 对 OS 已复用的 PGID 误发 `SIGKILL`。
     #[cfg(unix)]
-    pgid: Option<i32>,
+    pgid: Arc<AtomicI32>,
     /// Windows:会话的 Job Object(整树终止句柄;与 Unix 进程组对等)。
     /// None = 作业创建失败,降级为仅杀直接子进程(修复前行为)。
     #[cfg(windows)]
@@ -231,7 +233,12 @@ impl ShellSession {
         }
         let mut child = command.spawn()?;
         #[cfg(unix)]
-        let pgid = child.id().and_then(|id| i32::try_from(id).ok());
+        let pgid = Arc::new(AtomicI32::new(
+            child
+                .id()
+                .and_then(|id| i32::try_from(id).ok())
+                .unwrap_or(0),
+        ));
         #[cfg(windows)]
         {
             let mut job_slot = job.lock().unwrap_or_else(|e| e.into_inner());
@@ -272,6 +279,8 @@ impl ShellSession {
         let child_lock = session.child.clone();
         let out_buf = session.output.clone();
         let exit_sig = session.signal.clone();
+        #[cfg(unix)]
+        let pgid_watch = session.pgid.clone();
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -281,6 +290,17 @@ impl ShellSession {
                 };
                 match child.try_wait() {
                     Ok(Some(status)) => {
+                        #[cfg(unix)]
+                        {
+                            let g = pgid_watch.swap(0, Ordering::AcqRel);
+                            if g > 0 {
+                                // 修复原因/依据：leader 已被回收，必须在释放 Child 前立即清理残留孙进程组并清空 pgid，
+                                // 避免后续 kill()/Drop 对 OS 已复用的 PGID 误发 SIGKILL。
+                                unsafe {
+                                    libc::kill(-g, libc::SIGKILL);
+                                }
+                            }
+                        }
                         let code = status.code().unwrap_or(-1);
                         let mut buf = out_buf.lock();
                         buf.exit_code = Some(code);
@@ -298,6 +318,15 @@ impl ShellSession {
                     }
                     Ok(None) => {}
                     Err(_) => {
+                        #[cfg(unix)]
+                        {
+                            let g = pgid_watch.swap(0, Ordering::AcqRel);
+                            if g > 0 {
+                                unsafe {
+                                    libc::kill(-g, libc::SIGKILL);
+                                }
+                            }
+                        }
                         out_buf.lock().exit_code = Some(-1);
                         guard.take();
                         exit_sig.send_modify(|n| *n = n.wrapping_add(1));
@@ -405,12 +434,15 @@ impl ShellSession {
             return false;
         }
         #[cfg(unix)]
-        let killed = if let Some(pgid) = self.pgid {
-            // 修复原因/依据:原实现在 guard.as_mut() 为 None 时直接返回 false,导致首进程退出后
-            // 仍在后台运行(如 `sleep 60 &`)的同进程组孙进程无法被 `kill` / `remove` 清理。
-            unsafe { libc::kill(-pgid, libc::SIGKILL) == 0 }
-        } else {
-            guard.as_mut().is_some_and(|c| c.start_kill().is_ok())
+        let killed = {
+            let g = self.pgid.swap(0, Ordering::AcqRel);
+            if g > 0 {
+                // 修复原因/依据：与 watcher 共享原子 pgid，只允许首个终止方发送 SIGKILL 并立刻清零，
+                // 防止进程组回收且 PGID 被 OS 复用后误杀无关进程。
+                unsafe { libc::kill(-g, libc::SIGKILL) == 0 }
+            } else {
+                guard.as_mut().is_some_and(|c| c.start_kill().is_ok())
+            }
         };
         #[cfg(not(unix))]
         let killed = {
@@ -440,14 +472,15 @@ impl Drop for ShellSession {
         #[cfg(unix)]
         {
             if !self.kill_requested.swap(true, Ordering::AcqRel) {
-                if let Some(pgid) = self.pgid {
+                let g = self.pgid.swap(0, Ordering::AcqRel);
+                if g > 0 {
                     unsafe {
-                        libc::kill(-pgid, libc::SIGKILL);
+                        libc::kill(-g, libc::SIGKILL);
                     }
-                } else if let Ok(mut guard) = self.child.try_lock() {
-                    if let Some(ref mut child) = *guard {
-                        let _ = child.start_kill();
-                    }
+                } else if let Ok(mut guard) = self.child.try_lock()
+                    && let Some(ref mut child) = *guard
+                {
+                    let _ = child.start_kill();
                 }
             }
         }
@@ -837,14 +870,15 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         assert!(exited, "首进程应已退出并清空 child 句柄");
-        // 虽已 exited,但后台孙进程仍在同一进程组中:remove_with_status 应返回 Some(true) 并杀死孙进程。
-        assert_eq!(pool.remove_with_status(&session.id).await, Some(true));
+        // watcher 在 leader 退出时已立即杀死残留同进程组孙进程并清零 pgid，防止复用 PGID 误杀。
+        assert_eq!(session.pgid.load(Ordering::Acquire), 0);
+        assert_eq!(pool.remove_with_status(&session.id).await, Some(false));
         // 再移除未知会话返回 None。
         assert_eq!(pool.remove_with_status(&session.id).await, None);
         tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
         assert!(
             !marker.exists(),
-            "首进程退出后孤立的后台孙进程必须被 remove 杀死"
+            "首进程退出后孤立的后台孙进程必须被 watcher/remove 杀死"
         );
     }
 

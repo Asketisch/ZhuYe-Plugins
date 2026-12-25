@@ -138,8 +138,15 @@ pub fn resolve_ssh_tool(tool: &str, override_bin: Option<&str>) -> String {
         }
     }
     let mut candidate_dirs: Vec<PathBuf> = Vec::new();
+    if let Some(explicit) = override_bin.map(str::trim).filter(|s| !s.is_empty())
+        && let Some(parent) = PathBuf::from(explicit).parent()
+        && !parent.as_os_str().is_empty()
+    {
+        candidate_dirs.push(parent.to_path_buf());
+    }
     if let Some(env_bin) = std::env::var_os(SSH_BIN_ENV).filter(|v| !v.is_empty())
         && let Some(parent) = PathBuf::from(env_bin).parent()
+        && !parent.as_os_str().is_empty()
     {
         candidate_dirs.push(parent.to_path_buf());
     }
@@ -389,6 +396,7 @@ pub fn prepare_ssh_command_with_opts(
     }
     crate::win_process::apply_windows_no_window_tokio(&mut command);
     command
+        .kill_on_drop(true)
         .args(&argv)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -401,6 +409,59 @@ pub fn prepare_ssh_command_with_opts(
         None
     };
     Ok((command, bin, guard))
+}
+
+async fn drain_pipe_bounded<R: tokio::io::AsyncRead + Unpin>(
+    pipe: Option<R>,
+    max_bytes: usize,
+) -> Vec<u8> {
+    use tokio::io::AsyncReadExt;
+    let mut kept = Vec::new();
+    let Some(mut reader) = pipe else {
+        return kept;
+    };
+    let mut chunk = [0u8; 8192];
+    loop {
+        match reader.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if kept.len() < max_bytes {
+                    let take = n.min(max_bytes - kept.len());
+                    kept.extend_from_slice(&chunk[..take]);
+                }
+            }
+        }
+    }
+    kept
+}
+
+/// 在超时与字节上限内并发排空 stdout/stderr 到 EOF；超时立即 drop 管道任务并 kill/wait 子进程。
+pub(crate) async fn run_child_bounded(
+    child: &mut tokio::process::Child,
+    timeout: std::time::Duration,
+    max_stdout: usize,
+    max_stderr: usize,
+    timeout_msg: &str,
+) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), String> {
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let work = async {
+        let (stdout, stderr, status) = tokio::join!(
+            drain_pipe_bounded(stdout_pipe, max_stdout),
+            drain_pipe_bounded(stderr_pipe, max_stderr),
+            child.wait(),
+        );
+        status.map(|s| (s, stdout, stderr))
+    };
+    match tokio::time::timeout(timeout, work).await {
+        Ok(Ok(res)) => Ok(res),
+        Ok(Err(e)) => Err(format!("读取远端命令输出失败: {e}")),
+        Err(_) => {
+            let _ = child.kill().await;
+            let _ = tokio::time::timeout(std::time::Duration::from_millis(200), child.wait()).await;
+            Err(timeout_msg.to_string())
+        }
+    }
 }
 
 /// ssh 进程 spawn 失败的错误文案。

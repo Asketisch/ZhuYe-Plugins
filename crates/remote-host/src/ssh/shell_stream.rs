@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio_util::sync::CancellationToken;
@@ -55,6 +56,7 @@ pub async fn start_ssh_shell(
     }
     apply_windows_no_window_tokio(&mut command);
     command
+        .kill_on_drop(true)
         .args(&argv)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -73,7 +75,7 @@ pub async fn start_ssh_shell(
 
     let state_out = state.clone();
     let id_out = id.clone();
-    let out_task = tokio::spawn(async move {
+    let mut out_task = tokio::spawn(async move {
         if let Some(so) = stdout {
             let mut lines = BufReader::new(so).lines();
             while let Ok(Some(line)) = lines.next_line().await {
@@ -88,7 +90,7 @@ pub async fn start_ssh_shell(
 
     let state_err = state.clone();
     let id_err = id.clone();
-    let err_task = tokio::spawn(async move {
+    let mut err_task = tokio::spawn(async move {
         if let Some(se) = stderr {
             let mut lines = BufReader::new(se).lines();
             while let Ok(Some(line)) = lines.next_line().await {
@@ -103,9 +105,12 @@ pub async fn start_ssh_shell(
 
     let state_wait = state.clone();
     tokio::spawn(async move {
+        let mut was_cancelled = false;
         let code_data = tokio::select! {
             _ = cancel.cancelled() => {
+                was_cancelled = true;
                 let _ = child.kill().await;
+                let _ = tokio::time::timeout(Duration::from_millis(200), child.wait()).await;
                 "killed".to_string()
             }
             res = child.wait() => {
@@ -115,8 +120,25 @@ pub async fn start_ssh_shell(
                 }
             }
         };
-        let _ = out_task.await;
-        let _ = err_task.await;
+        if was_cancelled {
+            // 修复原因/依据：被取消的命令可能留下仍持有 stdout/stderr 管道的孙进程，
+            // 短超时后直接 abort 排空任务，防止悬挂并泄漏 SSH_SHELLS 条目。
+            if tokio::time::timeout(Duration::from_millis(250), &mut out_task)
+                .await
+                .is_err()
+            {
+                out_task.abort();
+            }
+            if tokio::time::timeout(Duration::from_millis(250), &mut err_task)
+                .await
+                .is_err()
+            {
+                err_task.abort();
+            }
+        } else {
+            let _ = out_task.await;
+            let _ = err_task.await;
+        }
         if let Ok(mut map) = SSH_SHELLS.lock() {
             map.remove(&id);
         }

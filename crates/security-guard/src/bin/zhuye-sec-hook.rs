@@ -9,7 +9,7 @@
 //! - `secret_guard_mode = "warn"`（默认）：异常或解析失败时注入提醒而不阻断操作；
 //! - `secret_guard_mode = "block"`：命中或载荷异常时失败关闭返回 `deny`。
 
-use std::io::Read;
+use std::io::{Read, Write};
 
 use serde_json::{Value, json};
 use zhuye_plugin_mcp::run_hook_guarded;
@@ -41,7 +41,8 @@ fn main() {
         },
         || panic_decision(&mode),
     );
-    println!("{decision}");
+    // 宿主提前关闭管道时忽略 BrokenPipe，避免钩子进程异常 panic。
+    let _ = writeln!(std::io::stdout().lock(), "{decision}");
 }
 
 #[cfg(test)]

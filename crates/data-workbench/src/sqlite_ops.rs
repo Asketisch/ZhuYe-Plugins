@@ -322,13 +322,16 @@ pub fn run_select_query(
         .query(rusqlite::params_from_iter(bound.iter()))
         .map_err(|e| format!("SQL 执行失败: {e}"))?;
 
+    const MAX_CELL_BYTES: usize = 16 * 1024;
+    const MAX_TOTAL_BYTES: usize = 2 * 1024 * 1024;
     let mut rows = Vec::new();
     let mut truncated = false;
+    let mut total_bytes = 0usize;
     while let Some(row) = rows_iter
         .next()
         .map_err(|e| format!("读取结果行失败: {e}"))?
     {
-        if rows.len() >= limit {
+        if rows.len() >= limit || total_bytes >= MAX_TOTAL_BYTES {
             truncated = true;
             break;
         }
@@ -338,10 +341,26 @@ pub fn run_select_query(
                 Ok(ValueRef::Null) => String::new(),
                 Ok(ValueRef::Integer(i)) => i.to_string(),
                 Ok(ValueRef::Real(f)) => format_float(f),
-                Ok(ValueRef::Text(bytes)) => String::from_utf8_lossy(bytes).into_owned(),
+                Ok(ValueRef::Text(bytes)) => {
+                    if bytes.len() > MAX_CELL_BYTES {
+                        // 修复原因/依据：单列超大 TEXT 会绕过行数上限撑爆内存与 MCP 响应体。
+                        let mut end = MAX_CELL_BYTES;
+                        // 修复原因：最多回退 3 个 UTF-8 续字节以避开截断多字节字符，且避免对异常非 UTF-8 数据做 O(N) 扫描。
+                        let floor = end.saturating_sub(3);
+                        while end > floor && (bytes[end] & 0b1100_0000) == 0b1000_0000 {
+                            end -= 1;
+                        }
+                        let mut s = String::from_utf8_lossy(&bytes[..end]).into_owned();
+                        s.push_str("…<已截断>");
+                        s
+                    } else {
+                        String::from_utf8_lossy(bytes).into_owned()
+                    }
+                }
                 Ok(ValueRef::Blob(bytes)) => format!("<blob {} bytes>", bytes.len()),
                 Err(err) => format!("<err: {err}>"),
             };
+            total_bytes = total_bytes.saturating_add(cell.len());
             cells.push(cell);
         }
         rows.push(cells);

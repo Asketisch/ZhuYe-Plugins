@@ -8,8 +8,12 @@ use zhuye_remote_ipc::RemoteHost;
 
 use super::known_hosts::ensure_host_trusted_for_cli;
 use super::transport::{
-    SshCommandOpts, prepare_ssh_command_with_opts, spawn_error_message, unix_control_path,
+    SshCommandOpts, prepare_ssh_command_with_opts, run_child_bounded, spawn_error_message,
+    unix_control_path,
 };
+
+const MAX_REMOTE_CMD_STDOUT: usize = 8 * 1024 * 1024;
+const MAX_REMOTE_CMD_STDERR: usize = 256 * 1024;
 
 /// 远端工作区命令执行结果。
 pub struct RemoteCmdOutput {
@@ -38,25 +42,32 @@ pub async fn run_remote_ws_cmd(
     if stdin_bytes.is_none() {
         cmd.stdin(Stdio::null());
     }
+    let deadline = tokio::time::Instant::now() + timeout;
     let mut child = cmd.spawn().map_err(|e| spawn_error_message(&bin, e))?;
     if let Some(bytes) = stdin_bytes
         && let Some(mut stdin) = child.stdin.take()
     {
-        stdin
-            .write_all(bytes)
+        let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
+        tokio::time::timeout(remain, stdin.write_all(bytes))
             .await
+            .map_err(|_| "写入远端标准输入超时".to_string())?
             .map_err(|e| format!("写入远端标准输入失败: {e}"))?;
         let _ = stdin.shutdown().await;
     }
-    let out = tokio::time::timeout(timeout, child.wait_with_output())
-        .await
-        .map_err(|_| "远端工作区命令执行超时".to_string())?
-        .map_err(|e| format!("读取远端工作区命令输出失败: {e}"))?;
+    let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
+    let (status, stdout, stderr) = run_child_bounded(
+        &mut child,
+        remain,
+        MAX_REMOTE_CMD_STDOUT,
+        MAX_REMOTE_CMD_STDERR,
+        "远端工作区命令执行超时",
+    )
+    .await?;
     drop(guard);
     Ok(RemoteCmdOutput {
-        code: out.status.code(),
-        success: out.status.success(),
-        stdout: out.stdout,
-        stderr: out.stderr,
+        code: status.code(),
+        success: status.success(),
+        stdout,
+        stderr,
     })
 }

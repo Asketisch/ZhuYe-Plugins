@@ -1,7 +1,9 @@
 //! Tailscale P2P `/v1/ws/pty` WebSocket 客户端（经 SidecarPushEvent 转发终端输出）。
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -26,13 +28,49 @@ pub enum WsPtyFrame {
 }
 
 const WS_PTY_TX_CAP: usize = 256;
+const WS_PTY_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
-struct WsPtyEntry {
-    tx: mpsc::Sender<WsPtyFrame>,
-    cancel: CancellationToken,
+enum WsPtySlot {
+    Connecting {
+        generation: u64,
+        cancel: CancellationToken,
+    },
+    Active {
+        generation: u64,
+        tx: mpsc::Sender<WsPtyFrame>,
+        cancel: CancellationToken,
+    },
 }
 
-static TS_TERMINALS: LazyLock<Mutex<HashMap<String, WsPtyEntry>>> =
+impl WsPtySlot {
+    fn generation(&self) -> u64 {
+        match self {
+            Self::Connecting { generation, .. } | Self::Active { generation, .. } => *generation,
+        }
+    }
+}
+
+struct WsReservationGuard {
+    id: String,
+    generation: u64,
+    active: bool,
+}
+
+impl Drop for WsReservationGuard {
+    fn drop(&mut self) {
+        if self.active
+            && let Ok(mut map) = TS_TERMINALS.lock()
+            && map
+                .get(&self.id)
+                .is_some_and(|s| s.generation() == self.generation)
+        {
+            map.remove(&self.id);
+        }
+    }
+}
+
+static NEXT_WS_PTY_GEN: AtomicU64 = AtomicU64::new(1);
+static TS_TERMINALS: LazyLock<Mutex<HashMap<String, WsPtySlot>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub(super) fn build_ws_pty_url(
@@ -68,13 +106,53 @@ pub async fn start_ws_pty(
 ) -> Result<(), String> {
     let url = build_ws_pty_url(endpoint, cwd, cols, rows)?;
     let req = super::ws_client::build_ws_request(&url, endpoint.auth_token.as_deref())?;
-    let (ws, _) = connect_async(req)
+    let generation = NEXT_WS_PTY_GEN.fetch_add(1, Ordering::Relaxed);
+    let cancel = CancellationToken::new();
+    // 修复原因/依据：建连前原子占位，拒绝覆盖尚在存活的同名 PTY 会话。
+    {
+        let mut map = TS_TERMINALS.lock().map_err(|e| e.to_string())?;
+        if map.contains_key(&id) {
+            return Err("Tailscale PTY id 正在使用中".to_string());
+        }
+        map.insert(
+            id.clone(),
+            WsPtySlot::Connecting {
+                generation,
+                cancel: cancel.clone(),
+            },
+        );
+    }
+    let mut reservation = WsReservationGuard {
+        id: id.clone(),
+        generation,
+        active: true,
+    };
+
+    let (ws, _) = tokio::time::timeout(WS_PTY_CONNECT_TIMEOUT, connect_async(req))
         .await
+        .map_err(|_| "连接 Tailscale 远程终端超时".to_string())?
         .map_err(|e| format!("连接 Tailscale 远程终端失败: {e}"))?;
     let (tx, mut rx) = mpsc::channel::<WsPtyFrame>(WS_PTY_TX_CAP);
-    let cancel = CancellationToken::new();
-    let cancel_task = cancel.clone();
-    let id_c = id.clone();
+
+    // 在 tokio::spawn 前插入 Active 条目，避免任务先退出或调用方先 write/close 产生竞态。
+    {
+        let mut map = TS_TERMINALS.lock().map_err(|e| e.to_string())?;
+        if !map.get(&id).is_some_and(|s| s.generation() == generation) || cancel.is_cancelled() {
+            return Err("Tailscale PTY 在连接期间已关闭".to_string());
+        }
+        map.insert(
+            id.clone(),
+            WsPtySlot::Active {
+                generation,
+                tx,
+                cancel: cancel.clone(),
+            },
+        );
+        reservation.active = false;
+    }
+
+    let cancel_task = cancel;
+    let id_c = id;
     let state_c = state.clone();
 
     tokio::spawn(async move {
@@ -117,7 +195,9 @@ pub async fn start_ws_pty(
                 }
             }
         }
-        if let Ok(mut map) = TS_TERMINALS.lock() {
+        if let Ok(mut map) = TS_TERMINALS.lock()
+            && map.get(&id_c).is_some_and(|s| s.generation() == generation)
+        {
             map.remove(&id_c);
         }
         state_c.push_event(SidecarPushEvent::PtyEvent(PtyEventDto::Exit {
@@ -126,19 +206,16 @@ pub async fn start_ws_pty(
         }));
     });
 
-    if let Ok(mut map) = TS_TERMINALS.lock() {
-        map.insert(id, WsPtyEntry { tx, cancel });
-    }
     Ok(())
 }
 
 pub fn try_write(id: &str, data_b64: String) -> Option<Result<(), String>> {
     let map = TS_TERMINALS.lock().ok()?;
-    let entry = map.get(id)?;
+    let WsPtySlot::Active { tx, .. } = map.get(id)? else {
+        return None;
+    };
     Some(
-        entry
-            .tx
-            .try_send(WsPtyFrame::Input { data_b64 })
+        tx.try_send(WsPtyFrame::Input { data_b64 })
             .map_err(|e| match e {
                 mpsc::error::TrySendError::Full(_) => "Tailscale PTY 发送队列已满".to_string(),
                 mpsc::error::TrySendError::Closed(_) => "Tailscale PTY 通道已关闭".to_string(),
@@ -148,11 +225,11 @@ pub fn try_write(id: &str, data_b64: String) -> Option<Result<(), String>> {
 
 pub fn try_resize(id: &str, cols: u16, rows: u16) -> Option<Result<(), String>> {
     let map = TS_TERMINALS.lock().ok()?;
-    let entry = map.get(id)?;
+    let WsPtySlot::Active { tx, .. } = map.get(id)? else {
+        return None;
+    };
     Some(
-        entry
-            .tx
-            .try_send(WsPtyFrame::Resize { cols, rows })
+        tx.try_send(WsPtyFrame::Resize { cols, rows })
             .map_err(|e| match e {
                 mpsc::error::TrySendError::Full(_) => "Tailscale PTY 调整尺寸队列已满".to_string(),
                 mpsc::error::TrySendError::Closed(_) => "Tailscale PTY 通道已关闭".to_string(),
@@ -162,9 +239,13 @@ pub fn try_resize(id: &str, cols: u16, rows: u16) -> Option<Result<(), String>> 
 
 pub fn try_close(id: &str) -> bool {
     if let Ok(mut map) = TS_TERMINALS.lock()
-        && let Some(entry) = map.remove(id)
+        && let Some(slot) = map.remove(id)
     {
-        entry.cancel.cancel();
+        match slot {
+            WsPtySlot::Connecting { cancel, .. } | WsPtySlot::Active { cancel, .. } => {
+                cancel.cancel();
+            }
+        }
         return true;
     }
     false

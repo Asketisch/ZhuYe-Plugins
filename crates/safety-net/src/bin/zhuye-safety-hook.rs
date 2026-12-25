@@ -6,7 +6,7 @@
 //! - `mode = "standard"`（默认）：拦截明显破坏性命令与敏感凭据读取；
 //! - `mode = "strict"`：额外对 `eval` / 动态包装 / 非构建目录 `rm -rf` 触发人工 `ask`。
 
-use std::io::Read;
+use std::io::{Read, Write};
 
 use serde_json::{Value, json};
 use zhuye_plugin_mcp::run_hook_guarded;
@@ -42,7 +42,8 @@ fn main() {
         },
         || panic_decision(mode),
     );
-    println!("{decision}");
+    // 宿主提前关闭管道时忽略 BrokenPipe，避免钩子进程异常 panic。
+    let _ = writeln!(std::io::stdout().lock(), "{decision}");
 }
 
 #[cfg(test)]

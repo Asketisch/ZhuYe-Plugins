@@ -35,14 +35,7 @@ pub(super) fn spawn_ssh_pumps(
             while let Ok(Some(line)) = lines.next_line().await {
                 tracing::warn!(target: "zhuye_remote", "{line}");
                 let mut guard = tail_ref.lock().await;
-                if !guard.is_empty() {
-                    guard.push('\n');
-                }
-                guard.push_str(line.trim());
-                if guard.len() > 2048 {
-                    let drop_n = guard.len() - 2048;
-                    guard.drain(..drop_n);
-                }
+                append_stderr_tail(&mut guard, &line);
             }
         });
     }
@@ -201,4 +194,36 @@ pub async fn take_or_fetch_records(
             .await
             .unwrap_or_default(),
     )
+}
+
+fn append_stderr_tail(guard: &mut String, line: &str) {
+    if !guard.is_empty() {
+        guard.push('\n');
+    }
+    guard.push_str(line.trim());
+    if guard.len() > 2048 {
+        let mut drop_n = guard.len() - 2048;
+        // 修复原因/依据：stderr 可能包含中文等 3/4 字节 UTF-8 字符，直接 drain 非边界索引会触发 panic。
+        while drop_n < guard.len() && !guard.is_char_boundary(drop_n) {
+            drop_n += 1;
+        }
+        guard.drain(..drop_n);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::append_stderr_tail;
+
+    #[test]
+    fn stderr_tail_trims_on_utf8_char_boundary() {
+        let mut tail = String::new();
+        // 重复多字节中文字符使其总字节数远超 2048，验证不会在字符中间 panic。
+        let line = "远端错误".repeat(300);
+        append_stderr_tail(&mut tail, &line);
+        append_stderr_tail(&mut tail, "x");
+        append_stderr_tail(&mut tail, &line);
+        assert!(tail.len() <= 2048);
+        assert!(tail.ends_with("远端错误"));
+    }
 }

@@ -147,28 +147,128 @@ where
     std::panic::catch_unwind(inner).unwrap_or_else(|_| on_panic())
 }
 
+/// 单行 stdio JSON-RPC 请求硬上限（16 MiB），防止恶意超长行导致 OOM。
+pub const MAX_STDIO_LINE_BYTES: usize = 16 * 1024 * 1024;
+/// HTTP 响应体默认读取上限（4 MiB）。
+pub const DEFAULT_MAX_HTTP_BODY_BYTES: usize = 4 * 1024 * 1024;
+
+/// 将分块字节追加至缓冲区并实施上限控制。
+///
+/// 返回 `Ok(true)` 表示已达到上限（截断模式），调用方可停止继续读取响应流；
+/// 当 `reject_overflow = true` 且超限时直接返回错误（适用于要求完整载荷的 JSON API）。
+pub fn append_body_chunk_bounded(
+    buf: &mut Vec<u8>,
+    chunk: &[u8],
+    max_bytes: usize,
+    reject_overflow: bool,
+) -> Result<bool, String> {
+    if buf.len().saturating_add(chunk.len()) > max_bytes {
+        if reject_overflow {
+            return Err(format!("响应体超过上限 {max_bytes} 字节"));
+        }
+        let remain = max_bytes.saturating_sub(buf.len());
+        buf.extend_from_slice(&chunk[..remain]);
+        return Ok(true);
+    }
+    buf.extend_from_slice(chunk);
+    Ok(false)
+}
+
+enum LineRead {
+    Eof,
+    Line(String),
+    TooLong,
+    InvalidUtf8,
+}
+
+/// 从 `BufRead` 读取单行并强制字节上限；超长时继续丢弃至换行以保持后续帧同步。
+fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> io::Result<LineRead> {
+    let mut buf = Vec::new();
+    let mut overflow = false;
+    loop {
+        let available = match reader.fill_buf() {
+            Ok(b) => b,
+            Err(ref e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if available.is_empty() {
+            if buf.is_empty() && !overflow {
+                return Ok(LineRead::Eof);
+            }
+            break;
+        }
+        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+            if !overflow {
+                if buf.len().saturating_add(pos) > max_bytes {
+                    overflow = true;
+                } else {
+                    buf.extend_from_slice(&available[..pos]);
+                }
+            }
+            reader.consume(pos + 1);
+            break;
+        }
+        let len = available.len();
+        if !overflow {
+            if buf.len().saturating_add(len) > max_bytes {
+                // 修复原因/依据：超长行立即清空缓冲避免持续占用内存，同时排空至行尾避免污染下一条 JSON-RPC 消息。
+                overflow = true;
+                buf.clear();
+            } else {
+                buf.extend_from_slice(available);
+            }
+        }
+        reader.consume(len);
+    }
+    if overflow {
+        return Ok(LineRead::TooLong);
+    }
+    match String::from_utf8(buf) {
+        Ok(s) => Ok(LineRead::Line(s)),
+        Err(_) => Ok(LineRead::InvalidUtf8),
+    }
+}
+
+fn write_jsonrpc_error(stdout: &mut io::Stdout, code: i32, message: &str) -> bool {
+    let err = json!({
+        "jsonrpc": "2.0",
+        "id": Value::Null,
+        "error": { "code": code, "message": message }
+    });
+    writeln!(stdout, "{err}").is_ok() && stdout.flush().is_ok()
+}
+
 /// 运行同步 stdio MCP 服务器主循环。
 pub fn run_stdio_sync<F>(server_name: &str, version: &str, tools_list: Value, mut call_fn: F)
 where
     F: FnMut(&str, &Value) -> Value,
 {
     let stdin = io::stdin();
+    let mut reader = stdin.lock();
     let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else {
-            break;
+    loop {
+        let line = match read_bounded_line(&mut reader, MAX_STDIO_LINE_BYTES) {
+            Ok(LineRead::Line(l)) => l,
+            Ok(LineRead::TooLong) => {
+                if !write_jsonrpc_error(&mut stdout, -32600, "request line too large") {
+                    break;
+                }
+                continue;
+            }
+            Ok(LineRead::InvalidUtf8) => {
+                if !write_jsonrpc_error(&mut stdout, -32700, "invalid utf-8") {
+                    break;
+                }
+                continue;
+            }
+            Ok(LineRead::Eof) | Err(_) => break,
         };
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
         let Ok(msg) = serde_json::from_str::<Value>(trimmed) else {
-            let err = json!({
-                "jsonrpc": "2.0",
-                "id": Value::Null,
-                "error": { "code": -32700, "message": "parse error" }
-            });
-            if writeln!(stdout, "{err}").is_err() || stdout.flush().is_err() {
+            if !write_jsonrpc_error(&mut stdout, -32700, "parse error") {
                 break;
             }
             continue;
@@ -207,22 +307,31 @@ pub async fn run_stdio_async<F, Fut>(
     Fut: Future<Output = Value>,
 {
     let stdin = io::stdin();
+    let mut reader = stdin.lock();
     let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else {
-            break;
+    loop {
+        let line = match read_bounded_line(&mut reader, MAX_STDIO_LINE_BYTES) {
+            Ok(LineRead::Line(l)) => l,
+            Ok(LineRead::TooLong) => {
+                if !write_jsonrpc_error(&mut stdout, -32600, "request line too large") {
+                    break;
+                }
+                continue;
+            }
+            Ok(LineRead::InvalidUtf8) => {
+                if !write_jsonrpc_error(&mut stdout, -32700, "invalid utf-8") {
+                    break;
+                }
+                continue;
+            }
+            Ok(LineRead::Eof) | Err(_) => break,
         };
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
         let Ok(msg) = serde_json::from_str::<Value>(trimmed) else {
-            let err = json!({
-                "jsonrpc": "2.0",
-                "id": Value::Null,
-                "error": { "code": -32700, "message": "parse error" }
-            });
-            if writeln!(stdout, "{err}").is_err() || stdout.flush().is_err() {
+            if !write_jsonrpc_error(&mut stdout, -32700, "parse error") {
                 break;
             }
             continue;
@@ -381,34 +490,86 @@ pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// 对目标路径做规范化：不存在时回溯到最近存在的祖先目录做 `canonicalize()`，再拼回尾部组件。
-/// 这样既避免 Windows 上 `\\?\` 前缀不匹配，也能拦截父目录经软链逃出工作区后创建新文件。
+/// 单个路径规范化允许的最大符号链接跳转次数（对齐 POSIX `SYMLOOP_MAX`），防止循环软链死循环。
+const MAX_SYMLINK_HOPS: usize = 40;
+
+/// 对目标路径做规范化：逐段执行 `symlink_metadata` 迭代解析符号链接（带跳转上限防循环）。
+///
+/// 相比旧的 `exists()` 回溯实现，本实现可拦截指向工作区外部的**悬空符号链接**
+/// 以及经符号链接祖先目录逃逸后新建文件的场景。
 pub fn canonicalize_with_ancestor(candidate: &Path) -> Result<PathBuf, String> {
-    if candidate.exists() {
-        return candidate
-            .canonicalize()
-            .map_err(|e| format!("无法规范化路径 {}: {e}", candidate.display()));
-    }
-    let normalized = normalize_lexical(candidate);
-    let mut cur = normalized.as_path();
-    let mut tail = Vec::new();
-    while !cur.exists() {
-        let Some(name) = cur.file_name() else {
-            return Ok(normalized);
+    use std::collections::VecDeque;
+
+    let clean_candidate = strip_verbatim_prefix(candidate);
+    let mut pending: VecDeque<std::ffi::OsString> = clean_candidate
+        .components()
+        .map(|c| c.as_os_str().to_os_string())
+        .collect();
+    let mut resolved = PathBuf::new();
+    let mut hops = 0usize;
+
+    while let Some(part) = pending.pop_front() {
+        let Some(comp) = Path::new(&part).components().next() else {
+            continue;
         };
-        tail.push(name.to_os_string());
-        let Some(parent) = cur.parent() else {
-            return Ok(normalized);
-        };
-        cur = parent;
+        match comp {
+            Component::Prefix(p) => {
+                resolved.clear();
+                resolved.push(p.as_os_str());
+            }
+            Component::RootDir => {
+                resolved.push(Component::RootDir.as_os_str());
+            }
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if matches!(
+                    resolved.components().next_back(),
+                    Some(Component::Normal(_))
+                ) {
+                    resolved.pop();
+                } else if !resolved.is_absolute() {
+                    resolved.push(Component::ParentDir.as_os_str());
+                }
+            }
+            Component::Normal(name) => {
+                let next = resolved.join(name);
+                match std::fs::symlink_metadata(&next) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        hops += 1;
+                        if hops > MAX_SYMLINK_HOPS {
+                            return Err(format!(
+                                "无法规范化路径 {}：符号链接跳转超过上限（{MAX_SYMLINK_HOPS}），可能存在循环软链",
+                                candidate.display()
+                            ));
+                        }
+                        let raw_target = std::fs::read_link(&next)
+                            .map_err(|e| format!("读取符号链接 {} 失败: {e}", next.display()))?;
+                        let target = strip_verbatim_prefix(&raw_target);
+                        if target.is_absolute() {
+                            // 绝对软链目标从根重新解析，且目标路径每一段继续接受软链检查。
+                            resolved.clear();
+                        }
+                        for target_part in target.components().rev() {
+                            pending.push_front(target_part.as_os_str().to_os_string());
+                        }
+                    }
+                    Ok(_) => {
+                        resolved = next;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                        // 修复原因/依据：悬空软链本身已由上方 symlink_metadata 命中并展开；
+                        // 仅对确实不存在的普通尾部路径段保留名称并继续处理后续 `..` 等组件。
+                        resolved = next;
+                    }
+                    Err(e) => {
+                        return Err(format!("无法规范化路径 {}: {e}", next.display()));
+                    }
+                }
+            }
+        }
     }
-    let mut resolved = cur
-        .canonicalize()
-        .map_err(|e| format!("无法规范化路径 {}: {e}", cur.display()))?;
-    for part in tail.into_iter().rev() {
-        resolved.push(part);
-    }
-    Ok(resolved)
+
+    Ok(strip_verbatim_prefix(&resolved))
 }
 
 /// 恒定时间字节串比对：先经 SHA-256 映射为固定 32 字节摘要，消除长度相关的计时侧信道。
@@ -423,16 +584,16 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// 判断主机名是否属于回环或本机内网保留域（自动剔除 DNS 尾点 `.`）。
+/// 判断主机名是否属于回环或本机内网保留域（自动剔除空白与 DNS 尾点 `.`）。
 pub fn is_blocked_hostname(host: &str) -> bool {
-    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    let lower = host.trim().trim_end_matches('.').to_ascii_lowercase();
     lower == "localhost"
         || lower.ends_with(".localhost")
         || lower.ends_with(".local")
         || lower.ends_with(".internal")
 }
 
-/// 判断 IP 地址是否属于回环、私网、链路本地、CGNAT、保留或组播地址（含 IPv4-mapped IPv6）。
+/// 判断 IP 地址是否属于回环、私网、链路本地、CGNAT、保留、文档测试网或过渡隧道地址（含 IPv4-mapped IPv6）。
 pub fn is_restricted_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
@@ -441,36 +602,38 @@ pub fn is_restricted_ip(ip: IpAddr) -> bool {
                 || v4.is_private()
                 || v4.is_link_local()
                 || v4.is_unspecified()
+                || o[0] == 0
                 || v4.is_broadcast()
                 || v4.is_multicast()
                 || (o[0] == 100 && (64..=127).contains(&o[1]))
+                || (o[0] == 198 && (18..=19).contains(&o[1]))
+                || (o[0] == 192 && o[1] == 0 && o[2] == 2)
+                || (o[0] == 198 && o[1] == 51 && o[2] == 100)
+                || (o[0] == 203 && o[1] == 0 && o[2] == 113)
                 || o[0] >= 240
         }
         IpAddr::V6(v6) => {
             if let Some(mapped) = v6.to_ipv4_mapped() {
                 return is_restricted_ip(IpAddr::V4(mapped));
             }
+            let seg = v6.segments();
+            // 修复原因/依据：拦截 NAT64（64:ff9b::/96）与 6to4（2002::/16），防止借助过渡地址绕过 IPv4 SSRF 拦截。
+            let is_nat64 = seg[0] == 0x0064
+                && seg[1] == 0xff9b
+                && seg[2] == 0
+                && seg[3] == 0
+                && seg[4] == 0
+                && seg[5] == 0;
+            let is_6to4 = seg[0] == 0x2002;
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
                 || v6.is_unique_local()
                 || v6.is_unicast_link_local()
+                || is_nat64
+                || is_6to4
         }
     }
-}
-
-fn normalize_lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
 }
 
 /// 读取必需非空字符串参数。
@@ -712,18 +875,25 @@ mod tests {
     #[test]
     fn restricted_ip_and_hostname_checks_cover_edge_cases() {
         assert!(is_restricted_ip("127.0.0.1".parse().unwrap()));
+        assert!(is_restricted_ip("0.1.2.3".parse().unwrap()));
         assert!(is_restricted_ip("169.254.169.254".parse().unwrap()));
         assert!(is_restricted_ip("100.64.0.1".parse().unwrap()));
+        assert!(is_restricted_ip("198.18.0.1".parse().unwrap()));
+        assert!(is_restricted_ip("192.0.2.1".parse().unwrap()));
+        assert!(is_restricted_ip("198.51.100.1".parse().unwrap()));
+        assert!(is_restricted_ip("203.0.113.1".parse().unwrap()));
         assert!(is_restricted_ip("240.0.0.1".parse().unwrap()));
         assert!(is_restricted_ip("224.0.0.1".parse().unwrap()));
         assert!(is_restricted_ip("::ffff:127.0.0.1".parse().unwrap()));
         assert!(is_restricted_ip("::ffff:169.254.169.254".parse().unwrap()));
+        assert!(is_restricted_ip("64:ff9b::127.0.0.1".parse().unwrap()));
+        assert!(is_restricted_ip("2002:7f00:0001::".parse().unwrap()));
         assert!(!is_restricted_ip("1.1.1.1".parse().unwrap()));
         assert!(!is_restricted_ip("8.8.8.8".parse().unwrap()));
 
         assert!(is_blocked_hostname("localhost"));
         assert!(is_blocked_hostname("localhost."));
-        assert!(is_blocked_hostname("foo.LOCALHOST."));
+        assert!(is_blocked_hostname(" foo.LOCALHOST. "));
         assert!(is_blocked_hostname("db.internal"));
         assert!(is_blocked_hostname("printer.local."));
         assert!(!is_blocked_hostname("example.com"));
@@ -731,6 +901,31 @@ mod tests {
         assert!(constant_time_eq(b"secret", b"secret"));
         assert!(!constant_time_eq(b"secret", b"secrex"));
         assert!(!constant_time_eq(b"secret", b"short"));
+    }
+
+    #[test]
+    fn bounded_line_and_body_chunk_helpers_enforce_limits() {
+        let mut cursor = io::Cursor::new(b"12345678\nok\n");
+        assert!(matches!(
+            read_bounded_line(&mut cursor, 5).unwrap(),
+            LineRead::TooLong
+        ));
+        assert!(matches!(
+            read_bounded_line(&mut cursor, 5).unwrap(),
+            LineRead::Line(s) if s == "ok"
+        ));
+        assert!(matches!(
+            read_bounded_line(&mut cursor, 5).unwrap(),
+            LineRead::Eof
+        ));
+
+        let mut buf = Vec::new();
+        assert!(!append_body_chunk_bounded(&mut buf, b"abc", 5, false).unwrap());
+        assert!(append_body_chunk_bounded(&mut buf, b"def", 5, false).unwrap());
+        assert_eq!(buf, b"abcde");
+
+        let mut strict = Vec::new();
+        assert!(append_body_chunk_bounded(&mut strict, b"123456", 5, true).is_err());
     }
 
     #[test]
@@ -769,6 +964,25 @@ mod tests {
             let sym_err =
                 resolve_path_with_base(evil.to_str().unwrap(), true, ws.path(), None).unwrap_err();
             assert!(sym_err.contains("超出当前工作区"), "{sym_err}");
+
+            // 悬空软链指向工作区外部不存在的文件也必须被拦截。
+            let dangling = ws.path().join("dangling-escape");
+            std::os::unix::fs::symlink(outside.path().join("missing.txt"), &dangling).unwrap();
+            let dangle_err =
+                resolve_path_with_base(dangling.to_str().unwrap(), true, ws.path(), None)
+                    .unwrap_err();
+            assert!(dangle_err.contains("超出当前工作区"), "{dangle_err}");
+
+            // 循环软链必须返回明确错误而非死循环。
+            let cyc_a = ws.path().join("cyc_a");
+            let cyc_b = ws.path().join("cyc_b");
+            std::os::unix::fs::symlink(&cyc_b, &cyc_a).unwrap();
+            std::os::unix::fs::symlink(&cyc_a, &cyc_b).unwrap();
+            let cyc_err = canonicalize_with_ancestor(&cyc_a).unwrap_err();
+            assert!(
+                cyc_err.contains("循环软链") || cyc_err.contains("上限"),
+                "{cyc_err}"
+            );
 
             let sub = ws.path().join("real");
             std::fs::create_dir_all(&sub).unwrap();

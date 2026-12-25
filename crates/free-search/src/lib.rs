@@ -10,8 +10,8 @@ use reqwest::redirect::Policy;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use zhuye_plugin_mcp::{
-    atomic_write_bytes, err_text, ok_json, opt_bool, opt_str, opt_str_vec, opt_u64, readonly_tool,
-    req_str,
+    DEFAULT_MAX_HTTP_BODY_BYTES, append_body_chunk_bounded, atomic_write_bytes, err_text, ok_json,
+    opt_bool, opt_str, opt_str_vec, opt_u64, readonly_tool, req_str,
 };
 
 use crate::config::FreeSearchConfig;
@@ -119,13 +119,20 @@ pub async fn dispatch_tool(name: &str, args: &Value, cfg: &FreeSearchConfig) -> 
             );
             let client = build_client(cfg);
             match client.get(&url).send().await {
-                Ok(r) if r.status().is_success() => match r.json::<Value>().await {
-                    Ok(v) => {
-                        let hits = parse_hn_json(&v, max_res);
-                        ok_json(&json!({ "query": query, "count": hits.len(), "items": hits }))
+                Ok(r) if r.status().is_success() => {
+                    match read_body_bounded(r, DEFAULT_MAX_HTTP_BODY_BYTES, true).await {
+                        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+                            Ok(v) => {
+                                let hits = parse_hn_json(&v, max_res);
+                                ok_json(
+                                    &json!({ "query": query, "count": hits.len(), "items": hits }),
+                                )
+                            }
+                            Err(e) => err_text(format!("解析 HN 响应失败: {e}")),
+                        },
+                        Err(e) => err_text(format!("读取 HN 响应失败: {e}")),
                     }
-                    Err(e) => err_text(format!("解析 HN 响应失败: {e}")),
-                },
+                }
                 Ok(r) => err_text(format!("HN 返回 HTTP {}", r.status())),
                 Err(e) => err_text(format!("请求 HN 失败: {e}")),
             }
@@ -235,10 +242,29 @@ fn build_client(cfg: &FreeSearchConfig) -> reqwest::Client {
 fn is_allowed_redirect_url(url: &reqwest::Url) -> bool {
     url.scheme() == "https"
         && url.host_str().is_some_and(|h| {
+            let clean = h.trim_end_matches('.');
             ALLOWED_SEARCH_HOSTS
                 .iter()
-                .any(|allowed| h.eq_ignore_ascii_case(allowed))
+                .any(|allowed| clean.eq_ignore_ascii_case(allowed))
         })
+}
+
+async fn read_body_bounded(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+    reject_overflow: bool,
+) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("读取响应流失败: {e}"))?
+    {
+        if append_body_chunk_bounded(&mut buf, &chunk, max_bytes, reject_overflow)? {
+            break;
+        }
+    }
+    Ok(buf)
 }
 
 async fn fetch_and_parse_text<F>(
@@ -282,7 +308,8 @@ where
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status()));
     }
-    let body = resp.text().await.map_err(|e| e.to_string())?;
+    let bytes = read_body_bounded(resp, DEFAULT_MAX_HTTP_BODY_BYTES, false).await?;
+    let body = String::from_utf8_lossy(&bytes);
     Ok(parse(&body))
 }
 
@@ -298,7 +325,8 @@ where
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status()));
     }
-    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let bytes = read_body_bounded(resp, DEFAULT_MAX_HTTP_BODY_BYTES, true).await?;
+    let v: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     Ok(parse(&v))
 }
 

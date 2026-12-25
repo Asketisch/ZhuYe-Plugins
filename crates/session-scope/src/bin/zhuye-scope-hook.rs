@@ -1,6 +1,6 @@
 //! `zhuye-scope-hook` — `PreToolUse` 会话级文件系统边界守卫。
 
-use std::io::Read;
+use std::io::{Read, Write};
 
 use serde_json::{Value, json};
 use zhuye_plugin_mcp::{PLUGIN_CONFIG_ENV, run_hook_guarded};
@@ -50,7 +50,8 @@ fn main() {
         },
         || panic_decision(fallback_mode),
     );
-    println!("{decision}");
+    // 宿主提前关闭管道时忽略 BrokenPipe，避免钩子进程异常 panic。
+    let _ = writeln!(std::io::stdout().lock(), "{decision}");
 }
 
 #[cfg(test)]

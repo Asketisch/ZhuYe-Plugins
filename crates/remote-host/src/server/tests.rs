@@ -478,5 +478,11 @@ async fn server_rejects_malformed_content_length_with_400_and_closes() {
     .await;
     assert!(resp.starts_with("HTTP/1.1 400"), "got: {resp}");
     assert!(resp.to_ascii_lowercase().contains("connection: close"));
+    let te_resp = send_raw_http(
+        port,
+        "POST /v1/fs/read HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer TOK\r\nTransfer-Encoding: gzip\r\n\r\n",
+    )
+    .await;
+    assert!(te_resp.starts_with("HTTP/1.1 501"), "got: {te_resp}");
     let _ = stop_tx.send(true);
 }

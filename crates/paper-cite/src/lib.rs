@@ -8,8 +8,8 @@ use std::time::Duration;
 use chrono::Utc;
 use serde_json::{Value, json};
 use zhuye_plugin_mcp::{
-    err_text, mutating_tool, ok_json, ok_text, opt_bool, opt_str, opt_str_vec, opt_u64,
-    readonly_tool, req_str,
+    append_body_chunk_bounded, err_text, mutating_tool, ok_json, ok_text, opt_bool, opt_str,
+    opt_str_vec, opt_u64, readonly_tool, req_str,
 };
 
 use crate::config::CiteConfig;
@@ -305,9 +305,12 @@ pub async fn dispatch_tool(name: &str, args: &Value, cfg: &CiteConfig) -> Value 
             if !resp.status().is_success() {
                 return err_text(format!("CrossRef 返回 HTTP {}", resp.status()));
             }
-            let v: Value = match resp.json().await {
-                Ok(j) => j,
-                Err(e) => return err_text(format!("解析 CrossRef JSON 失败: {e}")),
+            let v: Value = match read_body_bounded(resp, 2 * 1024 * 1024, true).await {
+                Ok(bytes) => match serde_json::from_slice(&bytes) {
+                    Ok(j) => j,
+                    Err(e) => return err_text(format!("解析 CrossRef JSON 失败: {e}")),
+                },
+                Err(e) => return err_text(format!("读取 CrossRef 响应失败: {e}")),
             };
             let m = v.get("message").unwrap_or(&Value::Null);
             let title = m.pointer("/title/0").and_then(Value::as_str).unwrap_or("");
@@ -357,6 +360,24 @@ pub async fn dispatch_tool(name: &str, args: &Value, cfg: &CiteConfig) -> Value 
         }
         other => err_text(format!("未知工具: {other}")),
     }
+}
+
+async fn read_body_bounded(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+    reject_overflow: bool,
+) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("读取响应流失败: {e}"))?
+    {
+        if append_body_chunk_bounded(&mut buf, &chunk, max_bytes, reject_overflow)? {
+            break;
+        }
+    }
+    Ok(buf)
 }
 
 #[cfg(test)]

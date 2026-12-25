@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use zhuye_plugin_mcp::atomic_write_bytes;
+use zhuye_plugin_mcp::{atomic_write_bytes, canonicalize_with_ancestor, strip_verbatim_prefix};
 
 use crate::config::PatchConfig;
 
@@ -131,7 +131,7 @@ pub fn execute_patch(
         return Err("插件配置已关闭 allow_write，仅允许 dry_run / patch_preview".to_string());
     }
     let patches = parse_unified_diff(diff)?;
-    let ws_canon = canonicalize_with_ancestor(workspace);
+    let ws_canon = strip_verbatim_prefix(&canonicalize_with_ancestor(workspace)?);
     let mut plans = Vec::new();
     let mut summaries = Vec::new();
 
@@ -285,7 +285,7 @@ pub fn execute_patch(
                                 .map(|e| format!("{}.", e.to_string_lossy()))
                                 .unwrap_or_default()
                         ));
-                        let _ = std::fs::copy(abs, bak);
+                        write_backup_no_follow(abs, &bak)?;
                     }
                     atomic_write_bytes(abs, bytes)?;
                 }
@@ -295,7 +295,7 @@ pub fn execute_patch(
                             "{}.bak",
                             abs.file_name().unwrap_or_default().to_string_lossy()
                         ));
-                        let _ = std::fs::copy(abs, bak);
+                        write_backup_no_follow(abs, &bak)?;
                     }
                     std::fs::remove_file(abs)
                         .map_err(|e| format!("删除 {} 失败: {e}", abs.display()))?;
@@ -398,47 +398,71 @@ fn clean_diff_path(raw: &str) -> String {
         .to_string()
 }
 
+fn write_backup_no_follow(src: &Path, bak: &Path) -> Result<(), String> {
+    // 修复原因/依据：拒绝覆盖符号链接备份目标，并用 create_new 临时文件 + rename 原子替换防 TOCTOU。
+    if let Ok(meta) = std::fs::symlink_metadata(bak)
+        && meta.file_type().is_symlink()
+    {
+        return Err(format!(
+            "安全限制：拒绝写入符号链接备份目标 `{}`",
+            bak.display()
+        ));
+    }
+    let data =
+        std::fs::read(src).map_err(|e| format!("读取备份源文件 `{}` 失败: {e}", src.display()))?;
+    atomic_write_bytes(bak, &data)
+}
+
 fn resolve_confined(ws_canon: &Path, rel: &str) -> Result<PathBuf, String> {
-    if rel.starts_with('/') || rel.contains("..") {
+    let rel_path = Path::new(rel);
+    if rel.is_empty()
+        || rel.contains('\0')
+        || rel.contains('\\')
+        || rel_path.is_absolute()
+        || rel_path.components().any(|c| {
+            matches!(
+                c,
+                Component::Prefix(_) | Component::RootDir | Component::ParentDir
+            )
+        })
+    {
         return Err(format!("安全限制：补丁路径不得越出工作区: `{rel}`"));
     }
-    let joined = canonicalize_with_ancestor(&ws_canon.join(rel));
+    let joined = strip_verbatim_prefix(&canonicalize_with_ancestor(&ws_canon.join(rel_path))?);
     if !joined.starts_with(ws_canon) {
         return Err(format!("安全限制：补丁路径 `{rel}` 解析后超出工作区"));
     }
     Ok(joined)
 }
 
-fn canonicalize_with_ancestor(path: &Path) -> PathBuf {
-    let mut lex = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                lex.pop();
-            }
-            other => lex.push(other.as_os_str()),
-        }
-    }
-    if lex.exists()
-        && let Ok(c) = lex.canonicalize()
-    {
-        return c;
-    }
-    let mut tail = Vec::new();
-    let mut cur = lex.as_path();
-    while let Some(name) = cur.file_name() {
-        tail.push(name.to_os_string());
-        let Some(parent) = cur.parent() else { break };
-        if parent.exists()
-            && let Ok(mut c) = parent.canonicalize()
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_confined_rejects_absolute_backslash_prefix_and_dangling_symlink() {
+        let ws = tempfile::TempDir::new().unwrap();
+        let ws_canon = strip_verbatim_prefix(&canonicalize_with_ancestor(ws.path()).unwrap());
+        assert!(resolve_confined(&ws_canon, "/etc/passwd").is_err());
+        assert!(resolve_confined(&ws_canon, r"sub\file.txt").is_err());
+        assert!(resolve_confined(&ws_canon, "../escape.txt").is_err());
+        assert!(resolve_confined(&ws_canon, "sub/../ok.txt").is_err());
+
+        #[cfg(unix)]
         {
-            for p in tail.into_iter().rev() {
-                c.push(p);
-            }
-            return c;
+            let outside = tempfile::TempDir::new().unwrap();
+            let dangling = ws_canon.join("dangling.txt");
+            std::os::unix::fs::symlink(outside.path().join("nope.txt"), &dangling).unwrap();
+            assert!(resolve_confined(&ws_canon, "dangling.txt").is_err());
+
+            let target = ws_canon.join("a.txt");
+            std::fs::write(&target, b"hello").unwrap();
+            let bak = ws_canon.join("a.txt.bak");
+            let ext_secret = outside.path().join("secret.txt");
+            std::fs::write(&ext_secret, b"orig").unwrap();
+            std::os::unix::fs::symlink(&ext_secret, &bak).unwrap();
+            assert!(write_backup_no_follow(&target, &bak).is_err());
+            assert_eq!(std::fs::read(&ext_secret).unwrap(), b"orig");
         }
-        cur = parent;
     }
-    lex
 }

@@ -170,10 +170,25 @@ fn run(mut cmd: Command, timeout_secs: u64) -> Result<RunOut, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("无法启动外部工具: {e}"))?;
-    fn drain(pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+    const MAX_DRAIN_BYTES: usize = 1024 * 1024;
+    fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
         std::thread::spawn(move || {
             let mut buf = Vec::new();
-            let _ = Box::new(pipe).read_to_end(&mut buf);
+            let mut chunk = [0u8; 8192];
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        // 持续排空至 EOF 避免子进程阻塞在管道写端，但限制内存保留量。
+                        if buf.len() < MAX_DRAIN_BYTES {
+                            let take = n.min(MAX_DRAIN_BYTES - buf.len());
+                            buf.extend_from_slice(&chunk[..take]);
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
             buf
         })
     }
@@ -309,6 +324,13 @@ pub fn disasm_with(
         );
     }
     validate_target(target)?;
+    // 阻断以 `-` 开头的文件路径被 objdump/r2/gdb 等工具当作命令行选项解析。
+    if path.as_os_str().to_string_lossy().starts_with('-') {
+        return Err(format!(
+            "无效的目标文件路径（不能以 `-` 开头）：{}",
+            path.display()
+        ));
+    }
     let mut tried: Vec<String> = Vec::new();
     for p in registry {
         let Some(exe) = resolve(&p.exe, extra_dirs) else {

@@ -92,12 +92,16 @@ pub fn generate_release_notes(
     to_ref: &str,
 ) -> Result<Value, String> {
     let resolved_from = match from_ref.filter(|s| !s.trim().is_empty()) {
-        Some(r) => Some(r.to_string()),
+        Some(r) => {
+            validate_git_ref(r)?;
+            Some(r.to_string())
+        }
         None => run_git(root, &["describe", "--tags", "--abbrev=0"])
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
     };
+    validate_git_ref(to_ref)?;
 
     let range = match &resolved_from {
         Some(from) => format!("{from}..{to_ref}"),
@@ -108,9 +112,11 @@ pub fn generate_release_notes(
         root,
         &[
             "log",
-            &range,
             "--no-merges",
             "--pretty=format:%h%x1f%an%x1f%aI%x1f%s",
+            "--end-of-options",
+            &range,
+            "--",
         ],
     )?;
 
@@ -197,6 +203,14 @@ pub fn generate_release_notes(
         "breakingCount": breaking.len(),
         "markdown": md,
     }))
+}
+
+fn validate_git_ref(r: &str) -> Result<(), String> {
+    if r.is_empty() || r.starts_with('-') || r.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(format!("无效的 Git ref：`{r}`"));
+    }
+    Ok(())
 }
 
 fn run_git(root: &Path, args: &[&str]) -> Result<String, String> {

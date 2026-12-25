@@ -216,12 +216,28 @@ pub fn evaluate_shell_command(
         return Vec::new();
     }
     let allows = cfg.parsed_allows();
-    if project
+    let allow_pats: Vec<&str> = project
         .allow_command_substrings
         .iter()
         .chain(allows.iter())
-        .any(|pat| !pat.is_empty() && raw_cmd.contains(pat.as_str()))
-    {
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let parsed = parse_shell_commands(raw_cmd);
+    let is_allowed_atomic = |cmd: &ParsedCommand| {
+        if cmd.obfuscated || allow_pats.is_empty() {
+            return false;
+        }
+        let raw_trimmed = cmd.raw.trim();
+        let joined = cmd.argv.join(" ");
+        allow_pats
+            .iter()
+            .any(|pat| *pat == raw_trimmed || *pat == joined)
+    };
+    // 仅当解析出的全部非混淆原子命令都精确命中白名单时才整体豁免，
+    // 防止 `rm -rf / && npm test` 借由子串 `npm test` 绕过拦截规则。
+    let all_allowed = !parsed.is_empty() && parsed.iter().all(is_allowed_atomic);
+    if all_allowed {
         return Vec::new();
     }
 
@@ -272,8 +288,10 @@ pub fn evaluate_shell_command(
     }
 
     // 3. 结构化逐条原子命令规则评估
-    let parsed = parse_shell_commands(raw_cmd);
     for cmd in &parsed {
+        if is_allowed_atomic(cmd) {
+            continue;
+        }
         evaluate_parsed_command(cmd, mode, cfg, project, &mut hits);
     }
 

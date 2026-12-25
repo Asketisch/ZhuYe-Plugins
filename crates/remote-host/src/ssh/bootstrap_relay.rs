@@ -138,32 +138,52 @@ install -m 0755 "$SRC_BIN" "$HOME/.local/bin/zhuye"
         ..Default::default()
     };
     let (mut cmd, bin, guard) = prepare_ssh_command_with_opts(host, remote_script, password, opts)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let mut child = cmd.spawn().map_err(|e| spawn_error_message(&bin, e))?;
-    {
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| "ssh 子进程无 stdin".to_string())?;
-        let mut file = tokio::fs::File::open(archive_path)
-            .await
-            .map_err(|e| format!("打开本地缓存安装包失败: {e}"))?;
-        tokio::io::copy(&mut file, &mut stdin)
-            .await
-            .map_err(|e| format!("经 SSH 推送安装包失败: {e}"))?;
-        let _ = stdin.shutdown().await;
+    // 修复原因/依据：远端提前失败时会关闭 stdin 触发 BrokenPipe，先暂存写入错误并在等待子进程结束后合并 stderr。
+    let mut write_err: Option<String> = None;
+    if let Some(mut stdin) = child.stdin.take() {
+        match tokio::fs::File::open(archive_path).await {
+            Ok(mut file) => {
+                let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
+                match tokio::time::timeout(remain, tokio::io::copy(&mut file, &mut stdin)).await {
+                    Ok(Ok(_)) => {
+                        let _ = stdin.shutdown().await;
+                    }
+                    Ok(Err(e)) => {
+                        write_err = Some(format!("经 SSH 推送安装包失败: {e}"));
+                    }
+                    Err(_) => {
+                        let _ = child.kill().await;
+                        drop(guard);
+                        return Err("经 SSH 推送安装 zhuye 超时".to_string());
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = child.kill().await;
+                drop(guard);
+                return Err(format!("打开本地缓存安装包失败: {e}"));
+            }
+        }
     }
-    let out = tokio::time::timeout(Duration::from_secs(180), child.wait_with_output())
+    let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
+    let out = tokio::time::timeout(remain, child.wait_with_output())
         .await
         .map_err(|_| "经 SSH 推送安装 zhuye 超时".to_string())?
         .map_err(|e| format!("等待远端解压安装失败: {e}"))?;
     drop(guard);
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(format!(
-            "SSH 推送安装失败(退出码 {:?}): {}",
-            out.status.code(),
-            stderr.lines().last().unwrap_or("")
-        ));
+        let tail = stderr.lines().last().unwrap_or("");
+        return Err(match (write_err, tail.is_empty()) {
+            (Some(we), true) => we,
+            (Some(we), false) => format!("{we}: {tail}"),
+            (None, _) => format!("SSH 推送安装失败(退出码 {:?}): {tail}", out.status.code()),
+        });
+    }
+    if let Some(we) = write_err {
+        return Err(we);
     }
     let version = String::from_utf8_lossy(&out.stdout)
         .lines()

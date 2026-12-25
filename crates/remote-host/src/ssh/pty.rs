@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
@@ -22,7 +23,40 @@ struct SshTerminal {
     _askpass: Option<AskpassGuard>,
 }
 
-static SSH_TERMINALS: LazyLock<Mutex<HashMap<String, SshTerminal>>> =
+enum SshTerminalSlot {
+    Starting { generation: u64 },
+    Active { generation: u64, term: SshTerminal },
+}
+
+impl SshTerminalSlot {
+    fn generation(&self) -> u64 {
+        match self {
+            Self::Starting { generation } | Self::Active { generation, .. } => *generation,
+        }
+    }
+}
+
+struct ReservationGuard {
+    id: String,
+    generation: u64,
+    active: bool,
+}
+
+impl Drop for ReservationGuard {
+    fn drop(&mut self) {
+        if self.active
+            && let Ok(mut map) = SSH_TERMINALS.lock()
+            && map
+                .get(&self.id)
+                .is_some_and(|s| s.generation() == self.generation)
+        {
+            map.remove(&self.id);
+        }
+    }
+}
+
+static NEXT_SSH_PTY_GEN: AtomicU64 = AtomicU64::new(1);
+static SSH_TERMINALS: LazyLock<Mutex<HashMap<String, SshTerminalSlot>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// 组装远程 SSH 交互终端 PTY 的 CLI 参数列表。
@@ -117,12 +151,20 @@ pub async fn start_ssh_pty(
 ) -> Result<(), String> {
     let kh = ensure_host_trusted_for_cli(host).await?;
     let (mut cmd, guard) = build_remote_pty_command(host, password, cwd, kh.as_deref())?;
+    // 修复原因/依据：先原子占位再 openpty/spawn，消除 contains_key -> insert 之间的 TOCTOU 竞态。
+    let generation = NEXT_SSH_PTY_GEN.fetch_add(1, Ordering::Relaxed);
     {
-        let map = SSH_TERMINALS.lock().map_err(|e| e.to_string())?;
+        let mut map = SSH_TERMINALS.lock().map_err(|e| e.to_string())?;
         if map.contains_key(&id) {
             return Err("terminal id already exists".to_string());
         }
+        map.insert(id.clone(), SshTerminalSlot::Starting { generation });
     }
+    let mut reservation = ReservationGuard {
+        id: id.clone(),
+        generation,
+        active: true,
+    };
     let pair = native_pty_system()
         .openpty(PtySize {
             rows: rows.max(1),
@@ -135,19 +177,31 @@ pub async fn start_ssh_pty(
     if let Some(path) = effective_path() {
         cmd.env("PATH", path);
     }
-    let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    SSH_TERMINALS.lock().map_err(|e| e.to_string())?.insert(
-        id.clone(),
-        SshTerminal {
-            master: pair.master,
-            writer,
-            child,
-            _askpass: guard,
-        },
-    );
+    {
+        let mut map = SSH_TERMINALS.lock().map_err(|e| e.to_string())?;
+        if map.get(&id).is_some_and(|s| s.generation() == generation) {
+            map.insert(
+                id.clone(),
+                SshTerminalSlot::Active {
+                    generation,
+                    term: SshTerminal {
+                        master: pair.master,
+                        writer,
+                        child,
+                        _askpass: guard,
+                    },
+                },
+            );
+            reservation.active = false;
+        } else {
+            let _ = child.kill();
+            return Err("terminal closed while starting".to_string());
+        }
+    }
     let state_c = state.clone();
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
@@ -162,6 +216,12 @@ pub async fn start_ssh_pty(
                 }
             }
         }
+        // 仅当条目仍属于当前代际时才移除，避免误删已复用的同名终端会话。
+        if let Ok(mut map) = SSH_TERMINALS.lock()
+            && map.get(&id).is_some_and(|s| s.generation() == generation)
+        {
+            map.remove(&id);
+        }
         state_c.push_event(SidecarPushEvent::PtyEvent(PtyEventDto::Exit {
             id,
             code: None,
@@ -172,7 +232,7 @@ pub async fn start_ssh_pty(
 
 pub fn try_write(id: &str, data: &[u8]) -> Result<bool, String> {
     let mut map = SSH_TERMINALS.lock().map_err(|e| e.to_string())?;
-    let Some(term) = map.get_mut(id) else {
+    let Some(SshTerminalSlot::Active { term, .. }) = map.get_mut(id) else {
         return Ok(false);
     };
     term.writer.write_all(data).map_err(|e| e.to_string())?;
@@ -182,7 +242,7 @@ pub fn try_write(id: &str, data: &[u8]) -> Result<bool, String> {
 
 pub fn try_resize(id: &str, cols: u16, rows: u16) -> Result<bool, String> {
     let map = SSH_TERMINALS.lock().map_err(|e| e.to_string())?;
-    let Some(term) = map.get(id) else {
+    let Some(SshTerminalSlot::Active { term, .. }) = map.get(id) else {
         return Ok(false);
     };
     term.master
@@ -197,13 +257,16 @@ pub fn try_resize(id: &str, cols: u16, rows: u16) -> Result<bool, String> {
 }
 
 pub fn try_close(id: &str) -> Result<bool, String> {
-    let term = {
+    let slot = {
         let mut map = SSH_TERMINALS.lock().map_err(|e| e.to_string())?;
         map.remove(id)
     };
-    let Some(mut t) = term else {
-        return Ok(false);
-    };
-    let _ = t.child.kill();
-    Ok(true)
+    match slot {
+        Some(SshTerminalSlot::Active { mut term, .. }) => {
+            let _ = term.child.kill();
+            Ok(true)
+        }
+        Some(SshTerminalSlot::Starting { .. }) => Ok(true),
+        None => Ok(false),
+    }
 }

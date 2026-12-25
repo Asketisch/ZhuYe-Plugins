@@ -346,6 +346,7 @@ fn extract_ip_lists(val: Option<&serde_json::Value>) -> (Vec<String>, Vec<String
 async fn run_one_candidate(bin: &Path) -> Result<TailscaleStatus, (bool, String)> {
     let mut st_cmd = Command::new(bin);
     st_cmd
+        .kill_on_drop(true)
         .args(["status", "--json=true"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -408,7 +409,9 @@ pub(crate) async fn collect_local_tailscale_ipv4() -> Vec<String> {
     } else {
         Command::new("ipconfig")
     };
-    cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+    cmd.kill_on_drop(true)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     crate::win_process::apply_windows_no_window_tokio(&mut cmd);
     let Ok(Ok(out)) = tokio::time::timeout(Duration::from_millis(800), cmd.output()).await else {
         return Vec::new();

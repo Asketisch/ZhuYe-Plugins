@@ -63,22 +63,30 @@ fn decode_host_msg_tolerant(payload: &[u8]) -> Result<Option<HostToRemoteMsg>, S
 
 /// 连接宿主监听地址、完成 Hello/Ready 握手并驱动 RPC/Push/Shutdown 主循环。
 pub async fn run_sidecar_client(addr: &str, expected_token: &str) -> Result<(), String> {
-    let stream = TcpStream::connect(addr)
+    let handshake_timeout = std::time::Duration::from_secs(10);
+    let stream = tokio::time::timeout(handshake_timeout, TcpStream::connect(addr))
         .await
+        .map_err(|_| format!("连接宿主 IPC 服务 {addr} 超时"))?
         .map_err(|e| format!("连接宿主 IPC 服务 {addr} 失败: {e}"))?;
     let _ = stream.set_nodelay(true);
     let (mut reader, mut writer) = stream.into_split();
 
     // 先向宿主发送认证帧，避免宿主在验证前把配置与令牌暴露给任意回环连接。
-    write_frame(
-        &mut writer,
-        &RemoteToHostMsg::ClientAuth {
-            token: expected_token.to_string(),
-        },
+    tokio::time::timeout(
+        handshake_timeout,
+        write_frame(
+            &mut writer,
+            &RemoteToHostMsg::ClientAuth {
+                token: expected_token.to_string(),
+            },
+        ),
     )
-    .await?;
+    .await
+    .map_err(|_| "发送宿主 IPC 认证帧超时".to_string())??;
 
-    let hello: HostToRemoteMsg = read_frame(&mut reader).await?;
+    let hello: HostToRemoteMsg = tokio::time::timeout(handshake_timeout, read_frame(&mut reader))
+        .await
+        .map_err(|_| "读取宿主 IPC Hello 握手帧超时".to_string())??;
     let (token, protocol_version, submodule_version, zhuye_home, is_isolated, config, accel) =
         match hello {
             HostToRemoteMsg::Hello {
@@ -137,15 +145,19 @@ pub async fn run_sidecar_client(addr: &str, expected_token: &str) -> Result<(), 
         }
     }
 
-    write_frame(
-        &mut writer,
-        &RemoteToHostMsg::Ready {
-            protocol_version: REMOTE_IPC_PROTOCOL_VERSION,
-            sidecar_version: env!("CARGO_PKG_VERSION").to_string(),
-            status_port: bound_port,
-        },
+    tokio::time::timeout(
+        handshake_timeout,
+        write_frame(
+            &mut writer,
+            &RemoteToHostMsg::Ready {
+                protocol_version: REMOTE_IPC_PROTOCOL_VERSION,
+                sidecar_version: env!("CARGO_PKG_VERSION").to_string(),
+                status_port: bound_port,
+            },
+        ),
     )
-    .await?;
+    .await
+    .map_err(|_| "发送宿主 IPC Ready 帧超时".to_string())??;
 
     let write_task = tokio::spawn(async move {
         use tokio::io::AsyncWriteExt;

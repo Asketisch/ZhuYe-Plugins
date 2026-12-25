@@ -13,7 +13,8 @@ use zhuye_protocol::{Event, EventMsg, RolloutRecord, ThreadId};
 use zhuye_remote_ipc::{RemoteHistorySession, RemoteHost};
 
 use super::transport::{
-    SshCommandOpts, prepare_ssh_command_with_opts, sh_quote, spawn_error_message, unix_control_path,
+    SshCommandOpts, prepare_ssh_command_with_opts, run_child_bounded, sh_quote,
+    spawn_error_message, unix_control_path,
 };
 
 /// 远程会话连接运行态。
@@ -90,9 +91,9 @@ pub async fn resolve_remote_cwd(
     };
     let (mut cmd, bin, guard) = prepare_ssh_command_with_opts(host, "exec pwd", password, opts)?;
     cmd.stdin(Stdio::null());
-    let out = cmd
-        .output()
+    let out = tokio::time::timeout(std::time::Duration::from_secs(15), cmd.output())
         .await
+        .map_err(|_| "解析远端默认目录超时".to_string())?
         .map_err(|e| spawn_error_message(&bin, e))?;
     drop(guard);
     let cwd = String::from_utf8_lossy(&out.stdout)
@@ -314,21 +315,33 @@ pub async fn fetch_remote_rollout_records(
     };
     let (mut cmd, bin, guard) = prepare_ssh_command_with_opts(host, &script, password, opts)?;
     cmd.stdin(Stdio::null());
-    let out = tokio::time::timeout(std::time::Duration::from_secs(20), cmd.output())
-        .await
-        .map_err(|_| format!("拉取远端会话历史超时({clean_sid})"))?
+    const MAX_ROLLOUT_STDOUT_BYTES: usize = 16 * 1024 * 1024;
+    const MAX_ROLLOUT_STDERR_BYTES: usize = 64 * 1024;
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| spawn_error_message(&bin, e))?;
+    let timeout_msg = format!("拉取远端会话历史超时({clean_sid})");
+    let (status, stdout, stderr) = run_child_bounded(
+        &mut child,
+        std::time::Duration::from_secs(20),
+        MAX_ROLLOUT_STDOUT_BYTES,
+        MAX_ROLLOUT_STDERR_BYTES,
+        &timeout_msg,
+    )
+    .await?;
     drop(guard);
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
+    if !status.success() {
+        let stderr = String::from_utf8_lossy(&stderr);
         return Err(format!(
             "读取远端会话记录失败(退出码 {:?}): {}",
-            out.status.code(),
+            status.code(),
             stderr.trim()
         ));
     }
     let mut records = Vec::new();
-    for line in String::from_utf8_lossy(&out.stdout).lines() {
+    for line in String::from_utf8_lossy(&stdout).lines() {
         let t = line.trim();
         if t.is_empty() {
             continue;

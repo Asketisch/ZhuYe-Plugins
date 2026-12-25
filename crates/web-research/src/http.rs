@@ -1,6 +1,6 @@
 //! SSRF 防护（字面量拦截 + DNS 全量校验 + `resolve_to_addrs` 钉定 + 手动逐跳重定向）与本地 TTL 磁盘缓存。
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -9,7 +9,10 @@ use reqwest::header::LOCATION;
 use reqwest::redirect::Policy;
 use sha2::{Digest, Sha256};
 use url::{Host, Url};
-use zhuye_plugin_mcp::atomic_write_bytes;
+use zhuye_plugin_mcp::{
+    append_body_chunk_bounded, atomic_write_bytes, is_blocked_hostname as shared_blocked_host,
+    is_restricted_ip,
+};
 
 use crate::config::WebResearchConfig;
 
@@ -28,12 +31,9 @@ mod futures_util_noop {
             .await
             .map_err(|e| format!("读取响应流失败: {e}"))?
         {
-            if buf.len() + chunk.len() > max_bytes {
-                let remain = max_bytes.saturating_sub(buf.len());
-                buf.extend_from_slice(&chunk[..remain]);
+            if super::append_body_chunk_bounded(&mut buf, &chunk, max_bytes, false)? {
                 break;
             }
-            buf.extend_from_slice(&chunk);
         }
         Ok(buf)
     }
@@ -140,10 +140,11 @@ async fn build_pinned_client(
         let port = url.port_or_known_default().unwrap_or(80);
         match url.host() {
             Some(Host::Domain(domain)) => {
-                if is_blocked_hostname(domain) {
+                let clean_domain = domain.trim_end_matches('.');
+                if is_blocked_hostname(clean_domain) {
                     return Err(format!("SSRF 防护：拒绝访问受限主机 `{domain}`"));
                 }
-                let addrs: Vec<SocketAddr> = tokio::net::lookup_host((domain, port))
+                let addrs: Vec<SocketAddr> = tokio::net::lookup_host((clean_domain, port))
                     .await
                     .map_err(|e| format!("DNS 解析 `{domain}` 失败: {e}"))?
                     .collect();
@@ -179,46 +180,14 @@ async fn build_pinned_client(
         .map_err(|e| format!("构建 HTTP 客户端失败: {e}"))
 }
 
-/// 拦截 localhost 与常见内部本地域名。
+/// 拦截 localhost 与常见内部本地域名（复用 `zhuye_plugin_mcp` 统一实现）。
 pub fn is_blocked_hostname(host: &str) -> bool {
-    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    h == "localhost"
-        || h.ends_with(".localhost")
-        || h.ends_with(".local")
-        || h.ends_with(".internal")
-        || h == "metadata.google.internal"
+    shared_blocked_host(host)
 }
 
-/// 拦截回环、私网、链路本地、CGNAT、组播与保留 IP。
+/// 拦截回环、私网、链路本地、CGNAT、文档/基准网段、组播与保留 IP（复用 `zhuye_plugin_mcp`）。
 pub fn is_blocked_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_blocked_v4(v4),
-        IpAddr::V6(v6) => is_blocked_v6(v6),
-    }
-}
-
-fn is_blocked_v4(ip: Ipv4Addr) -> bool {
-    let o = ip.octets();
-    ip.is_loopback()
-        || ip.is_private()
-        || ip.is_link_local()
-        || ip.is_broadcast()
-        || ip.is_multicast()
-        || ip.is_unspecified()
-        || (o[0] == 100 && (64..=127).contains(&o[1]))
-        || o[0] >= 240
-}
-
-fn is_blocked_v6(ip: Ipv6Addr) -> bool {
-    if let Some(v4) = ip.to_ipv4_mapped() {
-        return is_blocked_v4(v4);
-    }
-    let seg = ip.segments();
-    ip.is_loopback()
-        || ip.is_unspecified()
-        || ip.is_multicast()
-        || (seg[0] & 0xfe00) == 0xfc00
-        || (seg[0] & 0xffc0) == 0xfe80
+    is_restricted_ip(ip)
 }
 
 fn cache_file_path(cfg: &WebResearchConfig, url: &str, accept: Option<&str>) -> PathBuf {

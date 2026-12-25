@@ -280,12 +280,12 @@ pub async fn handle_ws_pty(
         .get("cols")
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(80)
-        .max(10);
+        .clamp(10, 500);
     let rows = query
         .get("rows")
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(24)
-        .max(4);
+        .clamp(4, 200);
     let pty_id = format!("ts-pty-{}", NEXT_STREAM_ID.fetch_add(1, Ordering::Relaxed));
     let mut rx = hub.pty_frames_tx.subscribe();
 
@@ -372,8 +372,8 @@ pub async fn handle_ws_pty(
                             let _ = state
                                 .call_host(HostReverseReq::LocalPtyResize {
                                     id: pty_id.clone(),
-                                    cols,
-                                    rows,
+                                    cols: cols.clamp(10, 500),
+                                    rows: rows.clamp(4, 200),
                                 })
                                 .await;
                         }

@@ -55,8 +55,28 @@ fn write_one(
     if !path.starts_with(dest_root) {
         return Err(format!("路径穿越条目名: {name}"));
     }
+    let mut cur = dest_root.to_path_buf();
+    for comp in rel.components() {
+        cur.push(comp);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!(
+                    "安全限制：拒绝通过符号链接路径写入 ({})",
+                    cur.display()
+                ));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(format!("检查目标路径属性失败: {e}")),
+        }
+    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(format!("安全限制：目标文件是符号链接，拒绝写入: {name}"));
     }
     zhuye_plugin_mcp::atomic_write_bytes(&path, data).map_err(|e| format!("写入失败: {e}"))?;
     *total += data.len() as u64;

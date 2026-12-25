@@ -36,12 +36,29 @@ const state = {
   toolCards: new Map(),
   lastToolGroup: null,
   seenSubmissions: new Set(),
+  openSessionSeq: 0,
   turnCount: 0,
   stickBottom: true,
   activeTab: "sessions",
   snapshotReloadInFlight: false,
   lastLagReloadAt: 0,
 };
+
+const MAX_SEEN_SUBMISSIONS = 2000;
+
+function rememberSubmission(id) {
+  if (!id) return;
+  if (state.seenSubmissions.has(id)) {
+    state.seenSubmissions.delete(id);
+  }
+  state.seenSubmissions.add(id);
+  // 限制集合大小，避免长会话持续增长内存占用（按插入顺序淘汰最旧条目）。
+  while (state.seenSubmissions.size > MAX_SEEN_SUBMISSIONS) {
+    const oldest = state.seenSubmissions.values().next().value;
+    if (oldest === undefined) break;
+    state.seenSubmissions.delete(oldest);
+  }
+}
 
 let toastStack = null;
 function toast(msg, kind = "info") {
@@ -451,7 +468,7 @@ function handleEvent(ev) {
       if (m.kind === "zhuye.remote_user_input" && m.payload?.text) {
         const subId = m.payload.submission_id;
         if (!subId || !state.seenSubmissions.has(subId)) {
-          if (subId) state.seenSubmissions.add(subId);
+          if (subId) rememberSubmission(subId);
           clearEmptyIfPresent();
           state.lastToolGroup = null;
           $("chat-messages").appendChild(createUserTurn(m.payload.text, false, state.turnCount++));
@@ -531,6 +548,7 @@ function closeSessionWs() {
 
 async function openSession(info) {
   closeSessionWs();
+  const seq = ++state.openSessionSeq;
   state.activeSession = { ...info };
   if (info.workspace) state.activeWorkspace = info.workspace;
   state.pending.clear();
@@ -545,8 +563,10 @@ async function openSession(info) {
     try {
       const q = info.workspace ? `?workspace=${encodeURIComponent(info.workspace)}` : "";
       const snap = await apiGet(`/mobile/api/sessions/${encodeURIComponent(info.sid)}/snapshot${q}`);
+      if (seq !== state.openSessionSeq) return;
       applySessionSnapshot(snap, info.sid);
     } catch (e) {
+      if (seq !== state.openSessionSeq) return;
       appendError(`拉取会话快照失败：${e.message}`);
     }
   } else {
@@ -554,6 +574,7 @@ async function openSession(info) {
     redrawPending();
   }
 
+  if (seq !== state.openSessionSeq) return;
   if (info.readonly) {
     setConn("warn", "正在查看另一台远端主机（只读）");
     return;
@@ -724,7 +745,7 @@ function submitComposer(isSteer) {
   const text = inp.value.trim();
   if (!text || !canWrite()) return;
   const id = makeSubId();
-  state.seenSubmissions.add(id);
+  rememberSubmission(id);
   const sent = isSteer
     ? sendOp({ type: "steer", priority: "now", items: [{ type: "text", text }] }, id)
     : sendOp({ type: "user_input", items: [{ type: "text", text }], thread_settings: {} }, id);
@@ -779,7 +800,12 @@ function initVoice() {
     };
     rec.onend = () => btn.classList.remove("active");
     rec.onerror = () => { btn.classList.remove("active"); toast("语音识别失败", "err"); };
-    rec.start();
+    try {
+      rec.start();
+    } catch (e) {
+      btn.classList.remove("active");
+      toast(`无法启动语音识别：${e.message || e}`, "err");
+    }
   });
 }
 

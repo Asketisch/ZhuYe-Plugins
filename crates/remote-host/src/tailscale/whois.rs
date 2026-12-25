@@ -107,16 +107,16 @@ pub async fn whois_peer_ip(peer_ip: IpAddr) -> Result<TailscaleWhoisInfo, String
 
     for bin in candidates {
         {
-            let guard = WHOIS_CACHE.lock();
-            if let Some((ts, cached)) = guard.get(&(bin.clone(), peer_ip))
-                && ts.elapsed() < WHOIS_CACHE_TTL
-            {
+            let mut guard = WHOIS_CACHE.lock();
+            guard.retain(|_, (ts, _)| ts.elapsed() < WHOIS_CACHE_TTL);
+            if let Some((_, cached)) = guard.get(&(bin.clone(), peer_ip)) {
                 return Ok(cached.clone());
             }
         }
 
         let mut cmd = Command::new(&bin);
-        cmd.args(["whois", "--json", &ip_str])
+        cmd.kill_on_drop(true)
+            .args(["whois", "--json", &ip_str])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         crate::win_process::apply_windows_no_window_tokio(&mut cmd);
@@ -144,9 +144,12 @@ pub async fn whois_peer_ip(peer_ip: IpAddr) -> Result<TailscaleWhoisInfo, String
                 continue;
             }
         };
-        WHOIS_CACHE
-            .lock()
-            .insert((bin, peer_ip), (Instant::now(), info.clone()));
+        let mut guard = WHOIS_CACHE.lock();
+        guard.retain(|_, (ts, _)| ts.elapsed() < WHOIS_CACHE_TTL);
+        if guard.len() >= 256 {
+            guard.clear();
+        }
+        guard.insert((bin, peer_ip), (Instant::now(), info.clone()));
         return Ok(info);
     }
 

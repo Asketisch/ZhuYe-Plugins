@@ -25,13 +25,28 @@ pub const TRACKED_CONFIG_FILES: &[&str] = &[
 
 static SECRET_KV_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(
-        r#"(?im)^(\s*["']?[A-Za-z0-9_.-]*(?:api_key|apikey|token|secret|password|passwd|webhook_url|bearer)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["'])([^"'\r\n]+)(["'])"#,
+        r#"(?im)^(\s*(?:export\s+)?["']?[A-Za-z0-9_.-]*(?:api_key|apikey|token|secret|password|passwd|private_key|webhook_url|bearer)[A-Za-z0-9_.-]*["']?\s*[:=]\s*)(?:(["'])([^"'\r\n]+)(["'])|([^\s#'"]+))"#,
     )
     .expect("secret kv regex")
 });
 
 static SK_TOKEN_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,})\b").expect("sk regex")
+    regex::Regex::new(
+        r"\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|AKIA[0-9A-Z]{16})\b",
+    )
+    .expect("sk regex")
+});
+
+static PEM_BLOCK_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+    )
+    .expect("pem regex")
+});
+
+static BEARER_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r#"(?i)(authorization\s*[:=]\s*bearer\s+)([^\s"',;]+)"#)
+        .expect("bearer regex")
 });
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,11 +57,13 @@ pub struct SnapshotManifest {
     pub files: BTreeMap<String, String>, // rel -> sha256
 }
 
-/// 将配置正文中的 API Key / Token / Password / Webhook URL 自动脱敏为 `***REDACTED***`。
+/// 将配置正文中的 API Key / Token / Password / Webhook URL / PEM / Bearer 自动脱敏为 `***REDACTED***`。
 pub fn redact_config_text(raw: &str) -> String {
-    let step1 = SECRET_KV_RE.replace_all(raw, "${1}***REDACTED***${3}");
+    let step1 = PEM_BLOCK_RE.replace_all(raw, "***REDACTED_PRIVATE_KEY***");
+    let step2 = BEARER_RE.replace_all(&step1, "${1}***REDACTED***");
+    let step3 = SECRET_KV_RE.replace_all(&step2, "${1}${2}***REDACTED***${4}");
     SK_TOKEN_RE
-        .replace_all(&step1, "***REDACTED***")
+        .replace_all(&step3, "***REDACTED***")
         .into_owned()
 }
 
@@ -369,7 +386,13 @@ pub fn run_doctor(cfg: &VaultConfig) -> Value {
 
 fn validate_snap_id(raw: &str) -> Result<String, String> {
     let s = raw.trim();
-    if s.is_empty() || s.contains('/') || s.contains('\\') || s.contains("..") {
+    if s.is_empty()
+        || s == "."
+        || s.contains('\0')
+        || s.contains('/')
+        || s.contains('\\')
+        || s.contains("..")
+    {
         return Err(format!("无效快照 ID: `{raw}`"));
     }
     Ok(s.to_string())
@@ -437,5 +460,36 @@ mod tests {
                 & 0o777,
             0o600
         );
+    }
+}
+
+#[cfg(test)]
+mod redaction_tests {
+    use super::*;
+
+    #[test]
+    fn redacts_extended_secret_formats_and_rejects_dot_snap_id() {
+        let sample = "\
+export API_KEY=plain_secret_value\n\
+token = \"sk-1234567890abcdef1234\"\n\
+Authorization: Bearer my.jwt.token\n\
+gh=github_pat_1234567890abcdefghijklm\n\
+gl=glpat-1234567890abcdefghij\n\
+sl=xoxb-123456-abcdef\n\
+-----BEGIN RSA PRIVATE KEY-----\nMIIEow==\n-----END RSA PRIVATE KEY-----\n";
+        let out = redact_config_text(sample);
+        assert!(!out.contains("plain_secret_value"));
+        assert!(!out.contains("sk-1234567890abcdef1234"));
+        assert!(!out.contains("my.jwt.token"));
+        assert!(!out.contains("github_pat_1234567890abcdefghijklm"));
+        assert!(!out.contains("glpat-1234567890abcdefghij"));
+        assert!(!out.contains("xoxb-123456-abcdef"));
+        assert!(!out.contains("MIIEow=="));
+        assert!(out.contains("***REDACTED***"));
+        assert!(out.contains("***REDACTED_PRIVATE_KEY***"));
+
+        assert!(validate_snap_id(".").is_err());
+        assert!(validate_snap_id("snap\0bad").is_err());
+        assert!(validate_snap_id("snap-20260101").is_ok());
     }
 }

@@ -2,7 +2,6 @@
 
 pub mod config;
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -12,7 +11,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use url::{Host, Url};
 use zhuye_plugin_mcp::{
-    atomic_write_bytes, err_text, ok_json, opt_str, opt_u64, readonly_tool, req_str,
+    DEFAULT_MAX_HTTP_BODY_BYTES, append_body_chunk_bounded, atomic_write_bytes, err_text,
+    is_blocked_hostname, is_restricted_ip, ok_json, opt_str, opt_u64, readonly_tool, req_str,
 };
 
 use crate::config::DocsLookupConfig;
@@ -179,7 +179,8 @@ async fn resolve_library(
             .send()
             .await
             && r.status().is_success()
-            && let Ok(v) = r.json::<Value>().await
+            && let Ok(bytes) = read_body_bounded(r, DEFAULT_MAX_HTTP_BODY_BYTES, true).await
+            && let Ok(v) = serde_json::from_slice::<Value>(&bytes)
         {
             candidates.push(json!({ "source": "context7", "data": v }));
         }
@@ -402,19 +403,15 @@ pub fn validate_public_url(raw: &str) -> Result<Url, String> {
     }
     match parsed.host() {
         Some(Host::Domain(d)) => {
-            let low = d.to_ascii_lowercase();
-            if low == "localhost"
-                || low.ends_with(".localhost")
-                || low.ends_with(".local")
-                || low.ends_with(".internal")
-            {
+            // 剥离 FQDN 尾点，防止 `localhost.` 绕过黑名单检查。
+            if is_blocked_hostname(d.trim_end_matches('.')) {
                 return Err(format!("SSRF 防护：拒绝访问受限主机 `{d}`"));
             }
         }
-        Some(Host::Ipv4(v4)) if is_private_v4(v4) => {
+        Some(Host::Ipv4(v4)) if is_restricted_ip(std::net::IpAddr::V4(v4)) => {
             return Err(format!("SSRF 防护：拒绝内网/回环 IP `{v4}`"));
         }
-        Some(Host::Ipv6(v6)) if is_private_v6(v6) => {
+        Some(Host::Ipv6(v6)) if is_restricted_ip(std::net::IpAddr::V6(v6)) => {
             return Err(format!("SSRF 防护：拒绝内网/回环 IP `{v6}`"));
         }
         None => return Err("URL 缺少主机名".to_string()),
@@ -423,26 +420,22 @@ pub fn validate_public_url(raw: &str) -> Result<Url, String> {
     Ok(parsed)
 }
 
-fn is_private_v4(ip: Ipv4Addr) -> bool {
-    let o = ip.octets();
-    ip.is_loopback()
-        || ip.is_private()
-        || ip.is_link_local()
-        || ip.is_multicast()
-        || ip.is_unspecified()
-        || (o[0] == 100 && (64..=127).contains(&o[1]))
-}
-
-fn is_private_v6(ip: Ipv6Addr) -> bool {
-    if let Some(v4) = ip.to_ipv4_mapped() {
-        return is_private_v4(v4);
+async fn read_body_bounded(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+    reject_overflow: bool,
+) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("读取响应流失败: {e}"))?
+    {
+        if append_body_chunk_bounded(&mut buf, &chunk, max_bytes, reject_overflow)? {
+            break;
+        }
     }
-    let seg = ip.segments();
-    ip.is_loopback()
-        || ip.is_unspecified()
-        || ip.is_multicast()
-        || (seg[0] & 0xfe00) == 0xfc00
-        || (seg[0] & 0xffc0) == 0xfe80
+    Ok(buf)
 }
 
 async fn cached_get_public_text(url_str: &str, cfg: &DocsLookupConfig) -> Result<String, String> {
@@ -463,8 +456,9 @@ async fn cached_get_public_text(url_str: &str, cfg: &DocsLookupConfig) -> Result
             _ => None,
         };
         if let Some(domain) = domain_opt.as_deref() {
+            let clean_domain = domain.trim_end_matches('.');
             let port = current.port_or_known_default().unwrap_or(443);
-            let addrs: Vec<_> = tokio::net::lookup_host((domain, port))
+            let addrs: Vec<_> = tokio::net::lookup_host((clean_domain, port))
                 .await
                 .map_err(|e| format!("DNS 解析失败: {e}"))?
                 .collect();
@@ -472,11 +466,7 @@ async fn cached_get_public_text(url_str: &str, cfg: &DocsLookupConfig) -> Result
                 return Err(format!("SSRF 防护：DNS 未返回 `{domain}` 的任何地址"));
             }
             for sa in &addrs {
-                let blocked = match sa.ip() {
-                    IpAddr::V4(v4) => is_private_v4(v4),
-                    IpAddr::V6(v6) => is_private_v6(v6),
-                };
-                if blocked {
+                if is_restricted_ip(sa.ip()) {
                     return Err(format!("SSRF 防护：域名解析至私网/保留地址 {}", sa.ip()));
                 }
             }
@@ -505,7 +495,8 @@ async fn cached_get_public_text(url_str: &str, cfg: &DocsLookupConfig) -> Result
         if !resp.status().is_success() {
             return Err(format!("HTTP {} for {current}", resp.status()));
         }
-        let text = resp.text().await.map_err(|e| e.to_string())?;
+        let bytes = read_body_bounded(resp, DEFAULT_MAX_HTTP_BODY_BYTES, false).await?;
+        let text = String::from_utf8_lossy(&bytes).into_owned();
         if cfg.cache_ttl_minutes > 0 {
             let _ = atomic_write_bytes(&cpath, text.as_bytes());
         }
@@ -529,7 +520,8 @@ async fn cached_get_text(
     if !resp.status().is_success() {
         return Err(format!("HTTP {} for {url}", resp.status()));
     }
-    let text = resp.text().await.map_err(|e| e.to_string())?;
+    let bytes = read_body_bounded(resp, DEFAULT_MAX_HTTP_BODY_BYTES, false).await?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
     if cfg.cache_ttl_minutes > 0 {
         let _ = atomic_write_bytes(&cpath, text.as_bytes());
     }

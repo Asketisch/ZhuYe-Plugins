@@ -17,7 +17,7 @@ pub(super) struct ParsedHeader {
     pub query: Option<String>,
     pub headers: Vec<(String, String)>,
     pub content_length: usize,
-    pub is_chunked: bool,
+    pub has_transfer_encoding: bool,
     pub is_ws_upgrade: bool,
     pub keep_alive: bool,
     pub header_end: usize,
@@ -94,7 +94,6 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Result<ParsedHeader, (u16, &'sta
     };
     let mut headers = Vec::new();
     let mut content_length: Option<usize> = None;
-    let mut is_chunked = false;
     let mut has_transfer_encoding = false;
     let mut has_upgrade = false;
     let mut conn_close = false;
@@ -118,9 +117,6 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Result<ParsedHeader, (u16, &'sta
                 content_length = Some(parsed_len);
             } else if key.eq_ignore_ascii_case("transfer-encoding") {
                 has_transfer_encoding = true;
-                if val.to_ascii_lowercase().contains("chunked") {
-                    is_chunked = true;
-                }
             } else if key.eq_ignore_ascii_case("upgrade") && val.eq_ignore_ascii_case("websocket") {
                 has_upgrade = true;
             } else if key.eq_ignore_ascii_case("connection") {
@@ -146,7 +142,7 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Result<ParsedHeader, (u16, &'sta
         query,
         headers,
         content_length: content_length.unwrap_or(0),
-        is_chunked,
+        has_transfer_encoding,
         is_ws_upgrade: has_upgrade,
         keep_alive,
         header_end: header_end + 4,
@@ -226,16 +222,23 @@ pub(super) async fn write_http_response(
         }
     }
     head.push_str("\r\n");
-    stream.write_all(head.as_bytes()).await?;
-    if !body.is_empty() {
-        stream.write_all(body).await?;
-    }
-    stream.flush().await?;
-    if !keep_alive {
-        // 先半关闭写端发 FIN，避免对端尚有未读请求体时直接 close 触发 macOS TCP RST。
-        let _ = stream.shutdown().await;
-    }
-    Ok(())
+    let write_op = async {
+        stream.write_all(head.as_bytes()).await?;
+        if !body.is_empty() {
+            stream.write_all(body).await?;
+        }
+        stream.flush().await?;
+        if !keep_alive {
+            // 先半关闭写端发 FIN，避免对端尚有未读请求体时直接 close 触发 macOS TCP RST。
+            let _ = stream.shutdown().await;
+        }
+        Ok::<(), std::io::Error>(())
+    };
+    tokio::time::timeout(Duration::from_secs(15), write_op)
+        .await
+        .map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "http response write timeout")
+        })?
 }
 
 pub(super) async fn write_unauthorized(stream: &mut TcpStream, msg: &str) -> std::io::Result<()> {
@@ -315,13 +318,13 @@ pub(super) async fn write_redirect(
     .await
 }
 
-/// 按请求头长度读取并校验完整 HTTP 请求体，拒绝 chunked 与超限载荷。
+/// 按请求头长度读取并校验完整 HTTP 请求体，拒绝任意 Transfer-Encoding 与超限载荷。
 pub(super) async fn read_request_body(
     stream: &mut TcpStream,
     parsed: &ParsedHeader,
 ) -> Result<Vec<u8>, (u16, String)> {
-    if parsed.is_chunked {
-        return Err(json_err(501, "chunked transfer encoding not supported"));
+    if parsed.has_transfer_encoding {
+        return Err(json_err(501, "transfer encoding not supported"));
     }
     if parsed.content_length > MAX_BODY_BYTES {
         return Err(json_err(413, "request body too large"));

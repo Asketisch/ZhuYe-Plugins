@@ -1,7 +1,7 @@
 //! 并发 HTTP 基准测试器（含 SSRF 私网拦截与 p50/p90/p95/p99 延迟分布统计）。
 
 use std::collections::BTreeMap;
-use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,10 @@ use zhuye_plugin_mcp::{is_blocked_hostname, is_restricted_ip};
 
 use crate::config::QaConfig;
 
-pub fn validate_target_url(
+/// 压测单响应体最大排空字节数（16 MiB），防止恶意服务端以无限流耗尽内存。
+const MAX_BENCH_BODY_BYTES: usize = 16 * 1024 * 1024;
+
+pub async fn validate_target_url(
     raw: &str,
     allow_private: bool,
 ) -> Result<(Url, Vec<SocketAddr>), String> {
@@ -35,12 +38,14 @@ pub fn validate_target_url(
             return Err("安全策略默认禁止压测回环/私网 IPv6，请在插件设置开启 `allow_private_networks = true`".to_string());
         }
         Host::Domain(domain) => {
-            if is_blocked_hostname(domain) {
+            // 剥离 FQDN 尾点并走异步 DNS，避免阻塞 Tokio 工作线程及 `localhost.` 绕过。
+            let clean_domain = domain.trim_end_matches('.');
+            if is_blocked_hostname(clean_domain) {
                 return Err("安全策略默认禁止压测 localhost/内网域名，请在插件设置开启 `allow_private_networks = true`".to_string());
             }
             let port = url.port_or_known_default().unwrap_or(80);
-            let addrs: Vec<SocketAddr> = format!("{domain}:{port}")
-                .to_socket_addrs()
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((clean_domain, port))
+                .await
                 .map_err(|e| format!("DNS 解析 `{domain}` 失败（默认拒绝放行）: {e}"))?
                 .collect();
             if addrs.is_empty() {
@@ -71,7 +76,7 @@ pub struct HttpBenchRequest {
 }
 
 pub async fn run_http_benchmark(req: HttpBenchRequest, cfg: &QaConfig) -> Result<Value, String> {
-    let (url, pinned_addrs) = validate_target_url(&req.url, cfg.allow_private_networks)?;
+    let (url, pinned_addrs) = validate_target_url(&req.url, cfg.allow_private_networks).await?;
     let method: Method = req
         .method
         .to_ascii_uppercase()
@@ -127,11 +132,22 @@ pub async fn run_http_benchmark(req: HttpBenchRequest, cfg: &QaConfig) -> Result
                 builder = builder.body(payload.clone());
             }
             match builder.send().await {
-                Ok(resp) => {
+                Ok(mut resp) => {
                     let status = resp.status().as_u16();
-                    let bytes_len = resp.bytes().await.map(|by| by.len()).unwrap_or(0);
+                    let mut bytes_len = 0usize;
+                    let mut read_err = None;
+                    while let Ok(Some(chunk)) = resp.chunk().await {
+                        bytes_len = bytes_len.saturating_add(chunk.len());
+                        if bytes_len >= MAX_BENCH_BODY_BYTES {
+                            bytes_len = MAX_BENCH_BODY_BYTES;
+                            read_err = Some(format!(
+                                "响应体超过压测单次上限 ({MAX_BENCH_BODY_BYTES} bytes)，已截断"
+                            ));
+                            break;
+                        }
+                    }
                     let ms = t0.elapsed().as_secs_f64() * 1000.0;
-                    (status, ms, bytes_len, None)
+                    (status, ms, bytes_len, read_err)
                 }
                 Err(e) => {
                     let ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -226,7 +242,7 @@ mod tests {
 
     #[tokio::test]
     async fn blocks_localhost_by_default_and_benchmarks_when_enabled() {
-        let blocked = validate_target_url("http://127.0.0.1:8080/health", false);
+        let blocked = validate_target_url("http://127.0.0.1:8080/health", false).await;
         assert!(blocked.is_err());
 
         let server = MockServer::start().await;
@@ -260,9 +276,21 @@ mod tests {
 
     #[tokio::test]
     async fn fails_closed_on_dns_error_and_does_not_follow_redirects() {
-        assert!(validate_target_url("http://nonexistent.invalid/test", false).is_err());
-        assert!(validate_target_url("http://localhost./test", false).is_err());
-        assert!(validate_target_url("http://240.0.0.1/test", false).is_err());
+        assert!(
+            validate_target_url("http://nonexistent.invalid/test", false)
+                .await
+                .is_err()
+        );
+        assert!(
+            validate_target_url("http://localhost./test", false)
+                .await
+                .is_err()
+        );
+        assert!(
+            validate_target_url("http://240.0.0.1/test", false)
+                .await
+                .is_err()
+        );
 
         let server = MockServer::start().await;
         Mock::given(method("GET"))

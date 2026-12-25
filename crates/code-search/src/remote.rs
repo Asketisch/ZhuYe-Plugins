@@ -494,16 +494,41 @@ impl RemoteClient {
     }
 }
 
+const MAX_REMOTE_BODY_BYTES: usize = 8 * 1024 * 1024;
+
+async fn read_body_bounded(
+    mut resp: reqwest::Response,
+    path: &str,
+    reject_overflow: bool,
+) -> Result<Vec<u8>, RemoteError> {
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| RemoteError::failed(format!("读取 {path} 响应失败: {e}")))?
+    {
+        if buf.len().saturating_add(chunk.len()) > MAX_REMOTE_BODY_BYTES {
+            if reject_overflow {
+                return Err(RemoteError::failed(format!(
+                    "{path} 响应体超过上限 ({MAX_REMOTE_BODY_BYTES} bytes)"
+                )));
+            }
+            let remain = MAX_REMOTE_BODY_BYTES.saturating_sub(buf.len());
+            buf.extend_from_slice(&chunk[..remain]);
+            break;
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
+
 async fn send_and_decode(req: reqwest::RequestBuilder, path: &str) -> Result<Value, RemoteError> {
     let resp = req
         .send()
         .await
         .map_err(|e| RemoteError::failed(format!("请求 {path} 失败: {e}")))?;
     let status = resp.status();
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| RemoteError::failed(format!("读取 {path} 响应失败: {e}")))?;
+    let bytes = read_body_bounded(resp, path, status.is_success()).await?;
     let parsed: Option<Value> = serde_json::from_slice(&bytes).ok();
 
     if !status.is_success() {

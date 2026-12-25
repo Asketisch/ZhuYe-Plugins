@@ -77,6 +77,8 @@ function applySgr(style, paramStr) {
 }
 
 export function createTerminalScreen(maxLines = 800) {
+  const MAX_COLS = 512;
+  const MAX_ESC_BUF = 4096;
   let mainRows = [[]];
   let altRows = null;
   let row = 0;
@@ -86,12 +88,17 @@ export function createTerminalScreen(maxLines = 800) {
   let escBuf = "";
 
   const activeRows = () => altRows || mainRows;
+  const clampCol = (c) => Math.max(0, Math.min(MAX_COLS, c));
+  const clampRow = (r) => Math.max(0, Math.min(maxLines - 1, r));
 
   function ensureRow(r) {
     const rows = activeRows();
+    // 允许恰好到达 maxLines 触发滚屏，禁止恶意 CSI 一次性推入海量空行。
     if (r < 0) r = 0;
+    else if (r > maxLines) r = maxLines;
     while (rows.length <= r) rows.push([]);
-    if (!altRows && rows.length > maxLines) {
+    // 主屏与备用屏统一执行 maxLines 上限，避免备用屏无限增长耗尽内存。
+    if (rows.length > maxLines) {
       const drop = rows.length - maxLines;
       rows.splice(0, drop);
       row = Math.max(0, row - drop);
@@ -104,9 +111,10 @@ export function createTerminalScreen(maxLines = 800) {
     const targetRow = ensureRow(row);
     const rows = activeRows();
     const line = rows[targetRow];
+    if (col > MAX_COLS) col = MAX_COLS;
     while (line.length < col) line.push({ ch: " ", st: null });
     line[col] = { ch, st: styleKey(curStyle) === "||000000" ? null : cloneStyle(curStyle) };
-    col += 1;
+    col = clampCol(col + 1);
   }
 
   function handleCsi(body) {
@@ -142,16 +150,16 @@ export function createTerminalScreen(maxLines = 800) {
         row = Math.max(0, row - p1(1));
         break;
       case "B":
-        row = ensureRow(row + p1(1));
+        row = ensureRow(clampRow(row + p1(1)));
         break;
       case "C":
-        col += p1(1);
+        col = clampCol(col + p1(1));
         break;
       case "D":
         col = Math.max(0, col - p1(1));
         break;
       case "E":
-        row = ensureRow(row + p1(1));
+        row = ensureRow(clampRow(row + p1(1)));
         col = 0;
         break;
       case "F":
@@ -159,15 +167,15 @@ export function createTerminalScreen(maxLines = 800) {
         col = 0;
         break;
       case "G":
-        col = Math.max(0, p1(1) - 1);
+        col = clampCol(p1(1) - 1);
         break;
       case "H":
       case "f": {
         const [rRaw, cRaw] = paramStr.split(";");
         const nr = Math.max(1, parseInt(rRaw || "1", 10) || 1) - 1;
         const nc = Math.max(1, parseInt(cRaw || "1", 10) || 1) - 1;
-        row = ensureRow(nr);
-        col = nc;
+        row = ensureRow(clampRow(nr));
+        col = clampCol(nc);
         break;
       }
       case "K": {
@@ -197,8 +205,8 @@ export function createTerminalScreen(maxLines = 800) {
         saved = { row, col };
         break;
       case "u":
-        row = saved.row;
-        col = saved.col;
+        row = clampRow(saved.row);
+        col = clampCol(saved.col);
         break;
       default:
         break;
@@ -227,7 +235,11 @@ export function createTerminalScreen(maxLines = 800) {
             let j = i + 2;
             // 按 ECMA-48 规范匹配 CSI 终结字节（0x40..=0x7E，含 @ / ~ 等）。
             while (j < s.length && !/[@-~]/.test(s[j])) j += 1;
-            if (j >= s.length) { escBuf = s.slice(i); break; }
+            if (j >= s.length) {
+              // 丢弃超长未闭合的畸形 CSI 序列，防止 escBuf 无界增长。
+              if (s.length - i <= MAX_ESC_BUF) escBuf = s.slice(i);
+              break;
+            }
             handleCsi(s.slice(i + 2, j + 1));
             i = j + 1;
             continue;
@@ -239,7 +251,11 @@ export function createTerminalScreen(maxLines = 800) {
             let skip = 1;
             if (bell !== -1 && (st === -1 || bell < st)) { end = bell; skip = 1; }
             else if (st !== -1) { end = st; skip = 2; }
-            if (end === -1) { escBuf = s.slice(i); break; }
+            if (end === -1) {
+              // 丢弃超长未闭合的畸形 OSC 序列，防止 escBuf 无界增长。
+              if (s.length - i <= MAX_ESC_BUF) escBuf = s.slice(i);
+              break;
+            }
             i = end + skip;
             continue;
           }

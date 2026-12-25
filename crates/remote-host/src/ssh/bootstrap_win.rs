@@ -81,7 +81,8 @@ pub async fn probe_windows_remote_platform(
 
     let mut cmd = tokio::process::Command::new(&bin);
     crate::win_process::apply_windows_no_window_tokio(&mut cmd);
-    cmd.args(&argv)
+    cmd.kill_on_drop(true)
+        .args(&argv)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -128,7 +129,8 @@ pub async fn stream_windows_zip_over_ssh(
 
     let mut cmd = tokio::process::Command::new(&bin);
     crate::win_process::apply_windows_no_window_tokio(&mut cmd);
-    cmd.args(&base_argv[1..dd])
+    cmd.kill_on_drop(true)
+        .args(&base_argv[1..dd])
         .arg("--")
         .arg(build_windows_zip_install_command())
         .stdin(Stdio::piped())
@@ -138,18 +140,29 @@ pub async fn stream_windows_zip_over_ssh(
         .map(AskpassGuard::new)
         .transpose()?
         .inspect(|g| g.apply_to(&mut cmd));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let mut child = cmd.spawn().map_err(|e| spawn_error_message(&bin, e))?;
     // 修复原因/依据：远端 PowerShell 启动即失败时 stdin 会先触发 BrokenPipe (os error 109)，
     // 若此处直接返回会吞掉真实 stderr，故先记录写入错误并在释放 stdin 后继续等待输出。
     let mut write_err: Option<String> = None;
     if let Some(mut stdin) = child.stdin.take() {
-        if let Err(e) = stdin.write_all(b64.as_bytes()).await {
-            write_err = Some(format!("推送 Windows 安装包失败: {e}"));
-        } else {
-            let _ = stdin.shutdown().await;
+        let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(remain, stdin.write_all(b64.as_bytes())).await {
+            Ok(Ok(())) => {
+                let _ = stdin.shutdown().await;
+            }
+            Ok(Err(e)) => {
+                write_err = Some(format!("推送 Windows 安装包失败: {e}"));
+            }
+            Err(_) => {
+                let _ = child.kill().await;
+                drop(guard);
+                return Err("Windows 远端推送安装超时".to_string());
+            }
         }
     }
-    let out = tokio::time::timeout(Duration::from_secs(180), child.wait_with_output())
+    let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
+    let out = tokio::time::timeout(remain, child.wait_with_output())
         .await
         .map_err(|_| "Windows 远端推送安装超时".to_string())?
         .map_err(|e| format!("等待 Windows 远端安装失败: {e}"))?;

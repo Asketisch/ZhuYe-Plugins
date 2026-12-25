@@ -151,6 +151,10 @@ if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
   echo "zhuye-bootstrap: need curl or wget on the remote host" >&2
   exit 7
 fi
+if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+  echo "zhuye-bootstrap: need sha256sum or shasum to verify download integrity" >&2
+  exit 6
+fi
 fetch_stdout() {
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL --connect-timeout 6 --max-time 15 "$1" 2>/dev/null || true
@@ -164,7 +168,7 @@ sha256_check_file() {
   elif command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$1" | awk '{print tolower($1)}'
   else
-    echo ""
+    return 1
   fi
 }
 is_html_file() {
@@ -261,6 +265,10 @@ if [ -z "$ASSET" ]; then
   fi
   DL_URL="https://github.com/Asketisch/ZhuYe/releases/download/$TAG/$ASSET"
 fi
+if [ -z "$EXPECTED_SHA" ]; then
+  echo "zhuye-bootstrap: missing SHA256SUMS.txt digest for $ASSET, refusing unverified install" >&2
+  exit 6
+fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/zhuye-bootstrap.XXXXXX")
 cleanup() {
   if [ -d "$TMP/mnt" ]; then hdiutil detach "$TMP/mnt" -force -quiet >/dev/null 2>&1 || true; fi
@@ -279,12 +287,10 @@ for P in __ASSET_PREFIXES__; do
     wget -q --timeout=15 --tries=2 "$URL" -O "$PKG" || true
   fi
   if [ -s "$PKG" ] && ! is_html_file "$PKG"; then
-    if [ -n "$EXPECTED_SHA" ]; then
-      GOT_SHA=$(sha256_check_file "$PKG")
-      if [ -n "$GOT_SHA" ] && [ "$GOT_SHA" != "$EXPECTED_SHA" ]; then
-        rm -f "$PKG"
-        continue
-      fi
+    GOT_SHA=$(sha256_check_file "$PKG" || true)
+    if [ -z "$GOT_SHA" ] || [ "$GOT_SHA" != "$EXPECTED_SHA" ]; then
+      rm -f "$PKG"
+      continue
     fi
     case "$ASSET" in
       *.tar.gz)

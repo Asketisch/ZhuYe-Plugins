@@ -13,6 +13,14 @@ use zhuye_plugin_mcp::{atomic_write_bytes, zhuye_home_dir};
 use crate::config::RepoConfig;
 use crate::metrics::collect_repo_files;
 
+fn validate_git_ref(r: &str) -> Result<(), String> {
+    if r.is_empty() || r.starts_with('-') || r.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(format!("无效的 Git ref：`{r}`"));
+    }
+    Ok(())
+}
+
 fn run_git(root: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
         .arg("-C")
@@ -87,7 +95,11 @@ pub fn analyze_diff_risk(
     if staged {
         args.push("--cached");
     } else if let Some(b) = base_ref {
+        validate_git_ref(b)?;
+        // 阻断以 `-` 开头或含空白/控制字符的 ref 被 git 解析为选项或路径。
+        args.push("--end-of-options");
         args.push(b);
+        args.push("--");
     }
     let numstat = run_git(root, &args)?;
 
