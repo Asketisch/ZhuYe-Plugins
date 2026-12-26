@@ -108,6 +108,9 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -118,6 +121,20 @@ jobs:
         with:
           key: release-${{ matrix.os }}-${{ matrix.target }}
           cache-all-crates: false
+      - name: Prune stale release caches
+        if: matrix.target != 'any'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PREFIX: "v0-rust-release-${{ matrix.os }}-${{ matrix.target }}-build-"
+        run: |
+          set -euo pipefail
+          ids="$(gh cache list -R "$GITHUB_REPOSITORY" --key "$CACHE_PREFIX" --limit 50 \
+            --json id,key,createdAt --jq '[.[] | select(.key | startswith(env.CACHE_PREFIX))] | sort_by(.createdAt) | reverse | .[1:] | .[].id')"
+          for id in $ids; do
+            gh cache delete -R "$GITHUB_REPOSITORY" "$id" || true
+          done
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
