@@ -128,6 +128,8 @@ pub(super) async fn serve_qr_svg(
     peer_ip: IpAddr,
     headers: &[(String, String)],
     query: &HashMap<String, String>,
+    known_hosts: &[String],
+    default_port: u16,
     keep_alive: bool,
 ) -> std::io::Result<()> {
     let target = if let Some(raw) = query
@@ -155,13 +157,13 @@ pub(super) async fn serve_qr_svg(
             )
             .await;
         }
-        if !is_allowed_qr_host(&parsed, header_value(headers, "host")) {
+        if !is_allowed_qr_host(&parsed, known_hosts) {
             return write_json_with_headers(
                 stream,
                 400,
                 json_err(
                     400,
-                    "qr url host must be loopback, tailscale, *.ts.net, or current Host",
+                    "qr url host must be loopback, tailscale, *.ts.net, or known local address",
                 )
                 .1,
                 &[],
@@ -176,7 +178,14 @@ pub(super) async fn serve_qr_svg(
         } else {
             "http"
         };
-        let host = header_value(headers, "host").unwrap_or("127.0.0.1:4732");
+        let fallback = format!("127.0.0.1:{default_port}");
+        let host = header_value(headers, "host")
+            .filter(|h| {
+                url::Url::parse(&format!("{scheme}://{h}/"))
+                    .ok()
+                    .is_some_and(|u| is_allowed_qr_host(&u, known_hosts))
+            })
+            .unwrap_or(&fallback);
         format!("{scheme}://{host}/")
     };
 
@@ -200,7 +209,7 @@ pub(super) async fn serve_qr_svg(
     }
 }
 
-pub(super) fn is_allowed_qr_host(parsed: &url::Url, host_header: Option<&str>) -> bool {
+pub(super) fn is_allowed_qr_host(parsed: &url::Url, known_hosts: &[String]) -> bool {
     let Some(target_host) = parsed.host_str() else {
         return false;
     };
@@ -216,13 +225,11 @@ pub(super) fn is_allowed_qr_host(parsed: &url::Url, host_header: Option<&str>) -
     if clean.to_ascii_lowercase().ends_with(".ts.net") {
         return true;
     }
-    if let Some(raw_hdr) = host_header.map(str::trim).filter(|h| !h.is_empty())
-        && let Ok(hdr_url) = url::Url::parse(&format!("http://{raw_hdr}"))
-        && let Some(hdr_host) = hdr_url.host_str()
-    {
-        return clean.eq_ignore_ascii_case(hdr_host.trim_matches(['[', ']']).trim_end_matches('.'));
-    }
-    false
+    // 修复原因/依据：不再盲信客户端可伪造的 Host 请求头，仅放行已知本机监听/Tailscale 地址。
+    known_hosts.iter().any(|k| {
+        let kc = k.trim().trim_matches(['[', ']']).trim_end_matches('.');
+        !kc.is_empty() && clean.eq_ignore_ascii_case(kc)
+    })
 }
 
 pub(super) async fn dispatch_mobile_api(

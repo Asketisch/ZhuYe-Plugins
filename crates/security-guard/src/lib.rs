@@ -117,7 +117,18 @@ fn handle_crypto(args: &Value) -> Result<Value, String> {
     match action.as_str() {
         "jwt_decode" => decode_jwt(input, opt_str(args, "secret")),
         "hash_file" => {
+            const MAX_HASH_FILE_BYTES: u64 = 64 * 1024 * 1024;
             let p = resolve_path(input, false)?;
+            let meta = std::fs::metadata(&p)
+                .map_err(|e| format!("读取文件元数据 {} 失败: {e}", p.display()))?;
+            if meta.len() > MAX_HASH_FILE_BYTES {
+                return Err(format!(
+                    "文件 {} 大小（{} 字节）超过 hash_file 上限（{} 字节）",
+                    p.display(),
+                    meta.len(),
+                    MAX_HASH_FILE_BYTES
+                ));
+            }
             let bytes =
                 std::fs::read(&p).map_err(|e| format!("读取文件 {} 失败: {e}", p.display()))?;
             Ok(json!({
@@ -427,6 +438,24 @@ mod tests {
                 .await
                 .unwrap_err()
                 .contains("https")
+        );
+    }
+
+    #[test]
+    fn placeholder_comment_on_same_line_does_not_hide_real_secret() {
+        let line =
+            r#"api_key = "ghp_1234567890abcdefghijklmnopqrstuvwx1234" # not a placeholder ***"#;
+        let findings = scan_text_for_secrets(line, "test.py", 3.5, 20);
+        assert!(
+            !findings.is_empty(),
+            "同行占位词注释不得屏蔽真实密钥: {findings:?}"
+        );
+
+        let fake_only = r#"aws_key = "AKIAIOSFODNN7EXAMPLE" # demo"#;
+        let fake_findings = scan_text_for_secrets(fake_only, "doc.md", 3.5, 20);
+        assert!(
+            fake_findings.is_empty(),
+            "匹配值本身含 EXAMPLE 应跳过: {fake_findings:?}"
         );
     }
 }

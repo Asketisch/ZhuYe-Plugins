@@ -8,8 +8,8 @@ use zhuye_plugin_mcp::{err_text, mutating_tool, ok_json, opt_str, readonly_tool,
 
 use crate::config::VaultConfig;
 use crate::vault::{
-    create_snapshot, diff_snapshot, export_redacted_bundle, list_snapshots, optional_path,
-    restore_snapshot, run_doctor,
+    create_snapshot, diff_snapshot, export_redacted_bundle, list_snapshots, restore_snapshot,
+    run_doctor,
 };
 
 /// 暴露的 MCP 工具定义。
@@ -115,7 +115,13 @@ pub fn dispatch_tool(name: &str, args: &Value, cfg: &VaultConfig) -> Value {
             }
         }
         "cfg_export_bundle" => {
-            let out = optional_path(opt_str(args, "output_path"));
+            let out = match opt_str(args, "output_path") {
+                Some(raw) => match zhuye_plugin_mcp::resolve_path(raw, false) {
+                    Ok(p) => Some(p),
+                    Err(e) => return err_text(e),
+                },
+                None => None,
+            };
             match export_redacted_bundle(cfg, out.as_deref()) {
                 Ok(v) => ok_json(&v),
                 Err(e) => err_text(e),
@@ -179,5 +185,37 @@ mod tests {
                 .unwrap()
                 .contains("model = \"a\"")
         );
+    }
+
+    #[test]
+    fn redacts_inline_secrets_generates_unique_snap_ids_and_checks_all_perms() {
+        let inline = crate::vault::redact_config_text(
+            "env api_key=my_super_secret_value; token=\"abc123456\"",
+        );
+        assert!(!inline.contains("my_super_secret_value"), "{inline}");
+        assert!(!inline.contains("abc123456"), "{inline}");
+
+        let home = TempDir::new().unwrap();
+        let cfg = VaultConfig {
+            allow_restore: false,
+            target_home: home.path().display().to_string(),
+            snapshots_dir: home.path().join("snaps").display().to_string(),
+        };
+        std::fs::write(home.path().join("hooks.json"), "{}").unwrap();
+        let s1 = create_snapshot(&cfg, "dup").unwrap();
+        let s2 = create_snapshot(&cfg, "dup").unwrap();
+        assert_ne!(s1.id, s2.id);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(
+                home.path().join("hooks.json"),
+                std::fs::Permissions::from_mode(0o644),
+            )
+            .unwrap();
+            let doc = run_doctor(&cfg);
+            assert!(doc.to_string().contains("hooks.json"), "{doc}");
+        }
     }
 }

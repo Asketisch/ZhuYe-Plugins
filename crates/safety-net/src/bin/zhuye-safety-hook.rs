@@ -9,7 +9,7 @@
 use std::io::{Read, Write};
 
 use serde_json::{Value, json};
-use zhuye_plugin_mcp::run_hook_guarded;
+use zhuye_plugin_mcp::{PLUGIN_CONFIG_ENV, run_hook_guarded};
 use zhuye_safety_net::config::{SafetyMode, SafetyNetConfig};
 use zhuye_safety_net::evaluate_pre_tool_hook;
 
@@ -31,16 +31,36 @@ fn panic_decision(mode: SafetyMode) -> Value {
     }
 }
 
+fn check_invalid_config(raw: Option<&str>) -> Option<Value> {
+    let text = raw?.trim();
+    if !text.is_empty() && serde_json::from_str::<SafetyNetConfig>(text).is_err() {
+        // 修复原因/依据：配置解析失败若静默回退默认配置，会丢失 extra_block_rules 等安全策略，因此必须 fail-closed。
+        return Some(json!({
+            "decision": "deny",
+            "reason": "[safety-net:invalid-config] ZHUYE_PLUGIN_CONFIG_JSON 解析失败，为防丢失安全策略拒绝放行"
+        }));
+    }
+    None
+}
+
 fn main() {
-    let cfg = SafetyNetConfig::from_env();
-    let mode = cfg.safety_mode();
+    let raw_cfg = std::env::var(PLUGIN_CONFIG_ENV).ok();
+    let fallback_mode = raw_cfg
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .and_then(|s| serde_json::from_str::<SafetyNetConfig>(s).ok())
+        .map_or(SafetyMode::Strict, |c| c.safety_mode());
     let decision = run_hook_guarded(
         || {
+            if let Some(deny) = check_invalid_config(raw_cfg.as_deref()) {
+                return deny;
+            }
+            let cfg = SafetyNetConfig::from_env();
             let mut raw = String::new();
             let _ = std::io::stdin().read_to_string(&mut raw);
             evaluate_pre_tool_hook(&raw, &cfg)
         },
-        || panic_decision(mode),
+        || panic_decision(fallback_mode),
     );
     // 宿主提前关闭管道时忽略 BrokenPipe，避免钩子进程异常 panic。
     let _ = writeln!(std::io::stdout().lock(), "{decision}");

@@ -468,12 +468,10 @@ fn extract_report(path: &Path, cfg: &ReconConfig, args: &Value) -> Result<Value,
         None => {
             let stamp = std::fs::metadata(path)
                 .and_then(|m| m.modified())
-                .map(|t| {
+                .map_or(0, |t| {
                     t.duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0)
-                })
-                .unwrap_or(0);
+                        .map_or(0, |d| d.as_secs())
+                });
             // 默认目录同样经 workspace 校验：配置里的 extract_dir 指向工作区外时拒绝，而不是悄悄写出工作区
             let rel = format!(
                 "{}/{:016x}",

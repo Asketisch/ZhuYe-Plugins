@@ -95,9 +95,10 @@ pub async fn handle_request(
             let (host_name, actual_cwd, event_model, meta) = {
                 let g = ctx.p2p.inner_lock().await;
                 let h = g.sessions.get(&connected_sid);
-                let host_name = h
-                    .map(|item| item.peer_key.clone())
-                    .unwrap_or_else(|| zhuye_remote_ipc::tailscale_peer_key(&endpoint.node_id));
+                let host_name = h.map_or_else(
+                    || zhuye_remote_ipc::tailscale_peer_key(&endpoint.node_id),
+                    |item| item.peer_key.clone(),
+                );
                 let actual_cwd = h.map_or_else(|| cwd.clone(), |item| item.current_cwd());
                 let ev_model = h.map(|item| item.model.clone()).unwrap_or_default();
                 let meta = g

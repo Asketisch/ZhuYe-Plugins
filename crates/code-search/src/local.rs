@@ -8,7 +8,7 @@
 //!    上游崩溃时立刻对在途请求回传错误并退出，宿主断开时兜底回收子进程不留僵尸。
 
 use std::collections::HashMap;
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
@@ -155,14 +155,23 @@ fn drive_proxy_loop<W: Write + Send + 'static, R: io::Read + Send + 'static>(
     let host_tx = tx.clone();
     thread::spawn(move || {
         let stdin = io::stdin();
-        for line in stdin.lock().lines() {
-            match line {
-                Ok(l) => {
+        let mut reader = stdin.lock();
+        loop {
+            match zhuye_plugin_mcp::read_bounded_line(
+                &mut reader,
+                zhuye_plugin_mcp::MAX_STDIO_LINE_BYTES,
+            ) {
+                Ok(zhuye_plugin_mcp::LineRead::Line(l)) => {
                     if host_tx.send(ProxyEvent::HostLine(Some(l))).is_err() {
                         break;
                     }
                 }
-                Err(_) => break,
+                Ok(
+                    zhuye_plugin_mcp::LineRead::TooLong | zhuye_plugin_mcp::LineRead::InvalidUtf8,
+                ) => {
+                    eprintln!("[zhuye-code-search] 忽略异常宿主输入行");
+                }
+                Ok(zhuye_plugin_mcp::LineRead::Eof) | Err(_) => break,
             }
         }
         let _ = host_tx.send(ProxyEvent::HostLine(None));
@@ -170,15 +179,23 @@ fn drive_proxy_loop<W: Write + Send + 'static, R: io::Read + Send + 'static>(
 
     let up_tx = tx;
     thread::spawn(move || {
-        let reader = io::BufReader::new(upstream_stdout);
-        for line in reader.lines() {
-            match line {
-                Ok(l) => {
+        let mut reader = io::BufReader::new(upstream_stdout);
+        loop {
+            match zhuye_plugin_mcp::read_bounded_line(
+                &mut reader,
+                zhuye_plugin_mcp::MAX_STDIO_LINE_BYTES,
+            ) {
+                Ok(zhuye_plugin_mcp::LineRead::Line(l)) => {
                     if up_tx.send(ProxyEvent::UpstreamLine(Some(l))).is_err() {
                         break;
                     }
                 }
-                Err(_) => break,
+                Ok(
+                    zhuye_plugin_mcp::LineRead::TooLong | zhuye_plugin_mcp::LineRead::InvalidUtf8,
+                ) => {
+                    eprintln!("[zhuye-code-search] 忽略异常上游输出行");
+                }
+                Ok(zhuye_plugin_mcp::LineRead::Eof) | Err(_) => break,
             }
         }
         let _ = up_tx.send(ProxyEvent::UpstreamLine(None));

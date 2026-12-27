@@ -7,7 +7,7 @@
 //! (REPL / dev server / watch)。PTY 不做(见 shell 模块 doc)。
 //! 进程环境 env_clear(不继承宿主凭据),cwd 取参数(默认临时目录)。
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -106,8 +106,10 @@ fn main() {
             .expect("tokio runtime"),
     );
     eprintln!("[shell-server] ready");
-    let (line_tx, mut line_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-    let (writer_tx, mut writer_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    const MAX_QUEUE_CAP: usize = 64;
+    const MAX_CONCURRENT_REQUESTS: usize = 32;
+    let (line_tx, mut line_rx) = tokio::sync::mpsc::channel::<String>(MAX_QUEUE_CAP);
+    let (writer_tx, mut writer_rx) = tokio::sync::mpsc::channel::<String>(MAX_QUEUE_CAP);
 
     // 独立 writer 线程串行写 stdout 并立刻 flush，避免多个并发 RPC 响应交错撕裂。
     let writer_handle = std::thread::spawn(move || {
@@ -120,17 +122,42 @@ fn main() {
         }
     });
 
-    // 独立 stdin 读取线程只负责按行切分，确保耗时的 `shell_wait` 不再阻塞主读取循环。
+    // 独立 stdin 读取线程使用有界行读取与背压发送，确保耗时的 `shell_wait` 不阻塞主读取循环且无 OOM 风险。
+    let err_writer_tx = writer_tx.clone();
     std::thread::spawn(move || {
         let stdin = io::stdin();
-        for line in stdin.lock().lines() {
-            match line {
-                Ok(l) => {
-                    if line_tx.send(l).is_err() {
+        let mut reader = stdin.lock();
+        loop {
+            match zhuye_plugin_mcp::read_bounded_line(
+                &mut reader,
+                zhuye_plugin_mcp::MAX_STDIO_LINE_BYTES,
+            ) {
+                Ok(zhuye_plugin_mcp::LineRead::Line(l)) => {
+                    if line_tx.blocking_send(l).is_err() {
                         break;
                     }
                 }
-                Err(_) => break,
+                Ok(zhuye_plugin_mcp::LineRead::TooLong) => {
+                    let err = json!({
+                        "jsonrpc": "2.0",
+                        "id": Value::Null,
+                        "error": {"code": -32600, "message": "request line too large"},
+                    });
+                    if err_writer_tx.blocking_send(err.to_string()).is_err() {
+                        break;
+                    }
+                }
+                Ok(zhuye_plugin_mcp::LineRead::InvalidUtf8) => {
+                    let err = json!({
+                        "jsonrpc": "2.0",
+                        "id": Value::Null,
+                        "error": {"code": -32700, "message": "invalid utf-8"},
+                    });
+                    if err_writer_tx.blocking_send(err.to_string()).is_err() {
+                        break;
+                    }
+                }
+                Ok(zhuye_plugin_mcp::LineRead::Eof) | Err(_) => break,
             }
         }
     });
@@ -140,7 +167,7 @@ fn main() {
         let mut tasks = tokio::task::JoinSet::new();
         loop {
             tokio::select! {
-                maybe_line = line_rx.recv() => {
+                maybe_line = line_rx.recv(), if tasks.len() < MAX_CONCURRENT_REQUESTS => {
                     let Some(line) = maybe_line else {
                         break;
                     };
@@ -154,7 +181,7 @@ fn main() {
                             "id": Value::Null,
                             "error": {"code": -32700, "message": "parse error"},
                         });
-                        let _ = writer_tx.send(err.to_string());
+                        let _ = writer_tx.send(err.to_string()).await;
                         continue;
                     };
                     let Some(id) = msg.get("id").cloned() else {
@@ -189,7 +216,7 @@ fn main() {
                                 }
                             }),
                         };
-                        let _ = tx.send(payload.to_string());
+                        let _ = tx.send(payload.to_string()).await;
                     });
                 }
                 Some(_) = tasks.join_next(), if !tasks.is_empty() => {}

@@ -421,27 +421,31 @@ fn http_header_parser_rejects_invalid_or_conflicting_content_length_and_classifi
 
 #[test]
 fn qr_host_whitelist_and_constant_time_eq_work() {
-    // L2：仅允许回环、Tailscale IP、*.ts.net 或当前 Host。
+    // L2：仅允许回环、Tailscale IP、*.ts.net 或已知本机地址，拒绝伪造 Host 头。
     let u = |s: &str| url::Url::parse(s).unwrap();
     assert!(super::mobile_api::is_allowed_qr_host(
         &u("http://127.0.0.1:4732/"),
-        None
+        &[]
     ));
     assert!(super::mobile_api::is_allowed_qr_host(
         &u("http://100.64.0.9:4732/"),
-        None
+        &[]
     ));
     assert!(super::mobile_api::is_allowed_qr_host(
         &u("https://mac.tail123.ts.net/mobile"),
-        None
+        &[]
     ));
     assert!(super::mobile_api::is_allowed_qr_host(
         &u("http://my-lan.local:4732/"),
-        Some("my-lan.local:4732")
+        &["my-lan.local".to_string()]
+    ));
+    assert!(!super::mobile_api::is_allowed_qr_host(
+        &u("http://evil.example:4732/"),
+        &[]
     ));
     assert!(!super::mobile_api::is_allowed_qr_host(
         &u("https://evil.example/phish"),
-        Some("100.64.0.9:4732")
+        &["100.64.0.9".to_string()]
     ));
 
     // L3：定长摘要恒定时间比对覆盖等长、不等长与空串。

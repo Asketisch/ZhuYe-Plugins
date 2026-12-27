@@ -198,8 +198,7 @@ pub fn build_standup_digest(base_dir: &Path, days: u64, limit: usize) -> Result<
         let ws = trace
             .workspace
             .as_deref()
-            .map(redact_string)
-            .unwrap_or_else(|| "(未绑定工作区)".to_string());
+            .map_or_else(|| "(未绑定工作区)".to_string(), redact_string);
         if let Some(first) = trace.user_prompts.first() {
             let clean = redact_string(&truncate_chars(first, 140)).replace('\n', " ");
             by_workspace.entry(ws).or_default().push(format!(

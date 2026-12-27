@@ -180,7 +180,7 @@ fn strip_leading_sql_comments(mut sql: &str) -> &str {
 /// 检查 SQLite 数据库表、列、索引、外键、视图、触发器及可选完整性检查。
 pub fn inspect_sqlite(path: &Path, include_integrity: bool) -> Result<Value, String> {
     let conn = open_readonly(path)?;
-    let size_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let size_bytes = std::fs::metadata(path).map_or(0, |m| m.len());
     let page_size: i64 = conn
         .query_row("PRAGMA page_size;", [], |r| r.get(0))
         .unwrap_or(0);
@@ -559,7 +559,7 @@ fn infer_column_type(rows: &[Vec<String>], col_idx: usize) -> InferredType {
     let mut all_int = true;
     let mut all_real = true;
     for row in rows {
-        let cell = row.get(col_idx).map(|s| s.trim()).unwrap_or("");
+        let cell = row.get(col_idx).map_or("", |s| s.trim());
         if cell.is_empty() {
             continue;
         }
@@ -630,19 +630,19 @@ fn load_tabular_into_sqlite(
                 .iter()
                 .enumerate()
                 .map(|(i, ty)| {
-                    let raw = row.get(i).map(|s| s.trim()).unwrap_or("");
+                    let raw = row.get(i).map_or("", |s| s.trim());
                     if raw.is_empty() {
                         return rusqlite::types::Value::Null;
                     }
                     match ty {
-                        InferredType::Integer => raw
-                            .parse::<i64>()
-                            .map(rusqlite::types::Value::Integer)
-                            .unwrap_or_else(|_| rusqlite::types::Value::Text(raw.to_string())),
-                        InferredType::Real => raw
-                            .parse::<f64>()
-                            .map(rusqlite::types::Value::Real)
-                            .unwrap_or_else(|_| rusqlite::types::Value::Text(raw.to_string())),
+                        InferredType::Integer => raw.parse::<i64>().map_or_else(
+                            |_| rusqlite::types::Value::Text(raw.to_string()),
+                            rusqlite::types::Value::Integer,
+                        ),
+                        InferredType::Real => raw.parse::<f64>().map_or_else(
+                            |_| rusqlite::types::Value::Text(raw.to_string()),
+                            rusqlite::types::Value::Real,
+                        ),
                         InferredType::Text => {
                             rusqlite::types::Value::Text(row.get(i).cloned().unwrap_or_default())
                         }
@@ -667,7 +667,7 @@ pub fn profile_tabular(data: &TabularData, top_k: usize) -> Value {
         let mut freq: HashMap<String, usize> = HashMap::new();
         let mut nums: Vec<f64> = Vec::new();
         for row in &data.rows {
-            let raw = row.get(idx).map(|s| s.trim()).unwrap_or("");
+            let raw = row.get(idx).map_or("", |s| s.trim());
             if raw.is_empty() {
                 nulls += 1;
                 continue;

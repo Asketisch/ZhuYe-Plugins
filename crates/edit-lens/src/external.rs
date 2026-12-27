@@ -196,29 +196,24 @@ impl ToolEnv {
     }
 
     fn file_contains(&self, rel: &str, needle: &str) -> bool {
-        std::fs::read_to_string(self.workspace.join(rel))
-            .map(|t| t.contains(needle))
-            .unwrap_or(false)
+        std::fs::read_to_string(self.workspace.join(rel)).is_ok_and(|t| t.contains(needle))
     }
 }
 
-/// 工作区相对键（统一正斜杠）；工作区之外返回 `None`。
+/// 工作区相对键（统一正斜杠）；工作区之外或规范化失败时返回 `None`。
 pub fn relative_key(workspace: &Path, file: &Path) -> Option<String> {
-    let strip = |base: &Path| {
-        file.strip_prefix(base)
-            .ok()
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-    };
-    strip(workspace).or_else(|| {
-        let base = workspace.canonicalize().ok()?;
-        let target = file.canonicalize().ok()?;
-        strip(&base).map(|_| {
-            target
-                .strip_prefix(base)
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default()
-        })
-    })
+    // 修复原因/依据：移除未规范化的字面前缀分支，并禁止回退时 unwrap_or_default() 返回 Some("")，
+    // 防止指向工作区外部的悬空软链绕过边界检查。
+    let base = zhuye_plugin_mcp::strip_verbatim_prefix(
+        &zhuye_plugin_mcp::canonicalize_with_ancestor(workspace).ok()?,
+    );
+    let target = zhuye_plugin_mcp::strip_verbatim_prefix(
+        &zhuye_plugin_mcp::canonicalize_with_ancestor(file).ok()?,
+    );
+    target
+        .strip_prefix(&base)
+        .ok()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
 }
 
 /// 从文件所在目录向上（到工作区根为止）找最近的 `Cargo.toml` 所在目录。
@@ -242,8 +237,7 @@ fn cargo_edition(env: &ToolEnv, file: &Path) -> Option<String> {
     Some(
         EDITION_RE
             .captures(&text)
-            .map(|c| c[1].to_string())
-            .unwrap_or_else(|| "2015".to_string()),
+            .map_or_else(|| "2015".to_string(), |c| c[1].to_string()),
     )
 }
 
@@ -835,4 +829,39 @@ pub fn run_external(
     out.diagnostics
         .retain(|d| !(d.fixable && fixed.iter().any(|f| **f == d.tool)));
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_key_rejects_dangling_symlink_escape() {
+        let ws = tempfile::TempDir::new().unwrap();
+        let outside = tempfile::TempDir::new().unwrap();
+        let inside = ws.path().join("src").join("main.rs");
+        assert_eq!(
+            relative_key(ws.path(), &inside).as_deref(),
+            Some("src/main.rs")
+        );
+        assert_eq!(relative_key(ws.path(), &outside.path().join("x.rs")), None);
+
+        #[cfg(unix)]
+        {
+            let dangling = ws.path().join("escape_link.rs");
+            std::os::unix::fs::symlink(outside.path().join("missing.rs"), &dangling).unwrap();
+            assert_eq!(
+                relative_key(ws.path(), &dangling),
+                None,
+                "指向工作区外的悬空软链必须返回 None"
+            );
+            let dir_link = ws.path().join("dir_out");
+            std::os::unix::fs::symlink(outside.path(), &dir_link).unwrap();
+            assert_eq!(
+                relative_key(ws.path(), &dir_link.join("nested.rs")),
+                None,
+                "经目录软链逃逸的子路径必须返回 None"
+            );
+        }
+    }
 }

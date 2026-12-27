@@ -22,6 +22,7 @@ thiserror     = { workspace = true }
 tokio         = { workspace = true }
 url           = { workspace = true }
 fs      = { workspace = true }
+plugin-mcp = { workspace = true }
 protocol = { workspace = true }
 
 [[bin]]

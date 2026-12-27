@@ -271,7 +271,7 @@ fn bridge_switch_and_bad_inputs_are_reported() {
         &json!({"path": bin, "target": "-x"}),
         &ReconConfig {
             allow_external_tools: true,
-            ..cfg.clone()
+            ..cfg
         },
     );
     assert_eq!(v["isError"], true);

@@ -8,10 +8,11 @@
 //! 存储走 `zhuye_kms::KnowledgeManager`(`~/.zhuye/kms/<wiki>/`),unix
 //! 下 openat 语义防 TOCTOU / 目录替换攻击。
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 
 use serde_json::{Value, json};
 use zhuye_kms::KnowledgeManager;
+use zhuye_plugin_mcp::{LineRead, MAX_STDIO_LINE_BYTES, read_bounded_line};
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
 
@@ -111,11 +112,34 @@ fn tools_json() -> Value {
 fn main() {
     let manager = KnowledgeManager::with_default_home();
     let stdin = io::stdin();
+    let mut reader = stdin.lock();
     let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => break,
+    loop {
+        let line = match read_bounded_line(&mut reader, MAX_STDIO_LINE_BYTES) {
+            Ok(LineRead::Line(l)) => l,
+            Ok(LineRead::TooLong) => {
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": {"code": -32600, "message": "request line too large"},
+                });
+                if writeln!(stdout, "{err}").is_err() || stdout.flush().is_err() {
+                    break;
+                }
+                continue;
+            }
+            Ok(LineRead::InvalidUtf8) => {
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": {"code": -32700, "message": "invalid utf-8"},
+                });
+                if writeln!(stdout, "{err}").is_err() || stdout.flush().is_err() {
+                    break;
+                }
+                continue;
+            }
+            Ok(LineRead::Eof) | Err(_) => break,
         };
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -137,7 +161,6 @@ fn main() {
         };
         let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
         let params = msg.get("params").cloned().unwrap_or(Value::Null);
-        eprintln!("[kms-server] method={method}");
         let result = handle_request(method, &params, &manager);
         let resp = json!({"jsonrpc": "2.0", "id": id, "result": result});
         writeln!(stdout, "{resp}").ok();
@@ -271,8 +294,6 @@ fn format_search_hits(hits: &[zhuye_kms::SearchResult], query: &str, max_bytes: 
     let total_hits = hits.len();
     let mut out = format!("{total_hits} 处命中:\n");
     let mut truncated = false;
-    let mut shown_hits = 0usize;
-    let mut dropped_lines = 0usize;
     for (idx, h) in hits.iter().enumerate() {
         let header = format!("== {}/{} ==\n", h.wiki, h.page);
         let suffix_reserve = 96;
@@ -284,12 +305,11 @@ fn format_search_hits(hits: &[zhuye_kms::SearchResult], query: &str, max_bytes: 
             break;
         }
         out.push_str(&header);
-        shown_hits += 1;
         for (line_idx, line) in h.lines.iter().enumerate() {
             let formatted = format!("  {line}\n");
             if out.len() + formatted.len() + suffix_reserve > max_bytes {
                 truncated = true;
-                dropped_lines = h.lines.len() - line_idx;
+                let dropped_lines = h.lines.len() - line_idx;
                 let remaining_hits = total_hits - idx - 1;
                 if remaining_hits > 0 {
                     out.push_str(&format!(
@@ -308,7 +328,6 @@ fn format_search_hits(hits: &[zhuye_kms::SearchResult], query: &str, max_bytes: 
             break;
         }
     }
-    let _ = (shown_hits, dropped_lines);
     out
 }
 

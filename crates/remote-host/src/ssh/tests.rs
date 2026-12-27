@@ -166,3 +166,69 @@ fn windows_powershell_commands_avoid_shell_expansion() {
     assert!(install.contains("zhuye.exe"));
     assert!(install.contains(".local\\bin"));
 }
+
+#[test]
+fn trust_host_key_lines_enforces_entry_dedup_and_rejects_poisoning() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let kh = dir.path().join("known_hosts");
+    let host_a = RemoteHost {
+        name: "a".into(),
+        host: "host-a.example".into(),
+        port: 22,
+        sync_local_models: false,
+        ..RemoteHost::default()
+    };
+    let host_b = RemoteHost {
+        name: "b".into(),
+        host: "host-b.example".into(),
+        port: 22,
+        sync_local_models: false,
+        ..RemoteHost::default()
+    };
+    let key_blob = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyData1234567890";
+
+    // 逗号分隔的无关主机名必须被剥离，仅写入目标 entry
+    trust_host_key_lines_at(
+        &kh,
+        &host_a,
+        &[format!("host-a.example,evil.example {key_blob}")],
+    )
+    .unwrap();
+    let content1 = std::fs::read_to_string(&kh).unwrap();
+    assert!(content1.contains("host-a.example ssh-ed25519"));
+    assert!(
+        !content1.contains("evil.example"),
+        "不得保留无关主机名: {content1}"
+    );
+
+    // 相同密钥但不同主机仍必须写入（三元组去重）
+    trust_host_key_lines_at(&kh, &host_b, &[format!("host-b.example {key_blob}")]).unwrap();
+    let content2 = std::fs::read_to_string(&kh).unwrap();
+    assert!(content2.contains("host-a.example ssh-ed25519"));
+    assert!(content2.contains("host-b.example ssh-ed25519"));
+
+    // 拒绝 @revoked / @cert-authority 标记行
+    assert!(
+        trust_host_key_lines_at(
+            &kh,
+            &host_b,
+            &[format!("@revoked host-b.example {key_blob}")]
+        )
+        .is_err()
+    );
+    assert!(
+        trust_host_key_lines_at(
+            &kh,
+            &host_b,
+            &[format!("@cert-authority *.example {key_blob}")]
+        )
+        .is_err()
+    );
+
+    // 拒绝非法目标主机名
+    let bad_host = RemoteHost {
+        host: "-oProxyCommand=id".into(),
+        ..host_a
+    };
+    assert!(trust_host_key_lines_at(&kh, &bad_host, &[format!("x {key_blob}")]).is_err());
+}

@@ -57,8 +57,7 @@ fn infer_provider(host: &str) -> String {
 
 pub fn detect_forge_repo(root: &Path) -> Result<DetectedRepo, String> {
     let branch = run_git(root, &["rev-parse", "--abbrev-ref", "HEAD"])
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|_| "HEAD".to_string());
+        .map_or_else(|_| "HEAD".to_string(), |s| s.trim().to_string());
     let remotes_raw = run_git(root, &["remote", "-v"])?;
     for preferred in ["origin", "upstream", ""] {
         for line in remotes_raw.lines() {
@@ -138,7 +137,7 @@ pub fn generate_release_notes(
 
         if let Some(cap) = cc_re.captures(subject) {
             let kind = cap[1].to_ascii_lowercase();
-            let scope = cap.get(2).map(|m| m.as_str()).unwrap_or("");
+            let scope = cap.get(2).map_or("", |m| m.as_str());
             let is_breaking = cap.get(3).is_some();
             let desc = &cap[4];
             let entry = if scope.is_empty() {

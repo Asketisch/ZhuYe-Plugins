@@ -11,6 +11,7 @@ name = "zhuye_computer_use"
 
 [dependencies]
 base64 = "0.23"
+plugin-mcp         = { workspace = true }
 serde              = { workspace = true }
 serde_json         = { workspace = true }
 thiserror          = { workspace = true }

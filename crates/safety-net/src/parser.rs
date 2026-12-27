@@ -116,7 +116,42 @@ fn unwrap_and_push(
                         idx += 1;
                         break;
                     }
-                    if matches!(t, "-u" | "-C" | "-S") {
+                    let split_arg = if t == "-S" || t == "--split-string" {
+                        idx += 1;
+                        tokens.get(idx).map(String::as_str)
+                    } else if let Some(s) = t.strip_prefix("--split-string=") {
+                        Some(s)
+                    } else if let Some(s) = t.strip_prefix("-S")
+                        && !s.is_empty()
+                    {
+                        Some(s)
+                    } else {
+                        None
+                    };
+                    if let Some(script) = split_arg {
+                        // 修复原因/依据：env -S 会将字符串按 shell 风格拆分为实际命令与参数，
+                        // 过去直接跳过会漏检 `env -S "rm -rf /"` 等绕过命令。
+                        let mut w = cur_wrappers.clone();
+                        w.push("env -S".to_string());
+                        if depth >= MAX_PARSE_DEPTH {
+                            out.push(ParsedCommand {
+                                argv: vec!["<truncated>".to_string()],
+                                raw: script.trim().chars().take(120).collect(),
+                                wrappers: w,
+                                depth: depth + 1,
+                                obfuscated: true,
+                            });
+                            return;
+                        }
+                        collect_commands(script, &w, depth + 1, out);
+                        let mut spliced = tokenize_shell(script);
+                        spliced.extend(tokens[idx + 1..].iter().cloned());
+                        if !spliced.is_empty() {
+                            unwrap_and_push(&spliced, raw, &w, depth + 1, out);
+                        }
+                        return;
+                    }
+                    if matches!(t, "-u" | "-C") {
                         idx += 2;
                     } else if t.starts_with('-') || is_env_assignment(t) {
                         idx += 1;

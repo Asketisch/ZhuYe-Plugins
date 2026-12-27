@@ -97,16 +97,32 @@ impl SafetyNetConfig {
         split_csv(&self.allow_patterns)
     }
 
-    /// 加载工作区级 `.zhuye/safety-net.json`（不存在或非法时静默返回默认值）。
+    /// 加载工作区级 `.zhuye/safety-net.json`（仅允许收紧规则，忽略放宽项并记警告）。
     pub fn load_project_policy(workspace: Option<&Path>) -> ProjectPolicy {
         let Some(ws) = workspace else {
             return ProjectPolicy::default();
         };
         let path = ws.join(".zhuye").join("safety-net.json");
-        let Ok(raw) = std::fs::read_to_string(path) else {
+        let Ok(raw) = std::fs::read_to_string(&path) else {
             return ProjectPolicy::default();
         };
-        serde_json::from_str::<ProjectPolicy>(&raw).unwrap_or_default()
+        let mut policy: ProjectPolicy = match serde_json::from_str(&raw) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("[safety-net] 忽略非法项目策略 {}: {e}", path.display());
+                return ProjectPolicy::default();
+            }
+        };
+        if !policy.disabled_rules.is_empty() || !policy.allow_command_substrings.is_empty() {
+            // 修复原因/依据：防止不可信仓库通过 .zhuye/safety-net.json 关闭安全规则或加入白名单绕过防护。
+            eprintln!(
+                "[safety-net] 警告：已忽略项目策略 {} 中的 disabled_rules/allow_command_substrings（仅用户级配置允许放宽）",
+                path.display()
+            );
+            policy.disabled_rules.clear();
+            policy.allow_command_substrings.clear();
+        }
+        policy
     }
 }
 

@@ -7,7 +7,7 @@
 //! xcap/enigo 真实后端;feature 关闭时全部返回 Unavailable 文案(优雅
 //! 降级,不 panic)。
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -78,11 +78,35 @@ fn main() {
         backend.capability()
     );
     let stdin = io::stdin();
+    let mut reader = stdin.lock();
     let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => break,
+    loop {
+        let line = match zhuye_plugin_mcp::read_bounded_line(
+            &mut reader,
+            zhuye_plugin_mcp::MAX_STDIO_LINE_BYTES,
+        ) {
+            Ok(zhuye_plugin_mcp::LineRead::Line(l)) => l,
+            Ok(zhuye_plugin_mcp::LineRead::TooLong) => {
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": {"code": -32600, "message": "request line too large"},
+                });
+                writeln!(stdout, "{err}").ok();
+                stdout.flush().ok();
+                continue;
+            }
+            Ok(zhuye_plugin_mcp::LineRead::InvalidUtf8) => {
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": {"code": -32700, "message": "invalid utf-8"},
+                });
+                writeln!(stdout, "{err}").ok();
+                stdout.flush().ok();
+                continue;
+            }
+            Ok(zhuye_plugin_mcp::LineRead::Eof) | Err(_) => break,
         };
         let trimmed = line.trim();
         if trimmed.is_empty() {

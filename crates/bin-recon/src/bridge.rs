@@ -109,8 +109,7 @@ fn parse_address(target: &str) -> Option<u64> {
     let t = target
         .strip_prefix("0x")
         .or_else(|| target.strip_prefix("0X"))
-        .map(|h| (h, 16))
-        .unwrap_or((target, 10));
+        .map_or((target, 10), |h| (h, 16));
     u64::from_str_radix(t.0, t.1).ok()
 }
 

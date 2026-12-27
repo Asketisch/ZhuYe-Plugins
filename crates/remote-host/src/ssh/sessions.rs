@@ -198,7 +198,7 @@ pub fn parse_remote_history_lines(host_name: &str, stdout: &str) -> Vec<RemoteHi
         let count: usize = parts[1].trim().parse().unwrap_or(0);
         let custom_title = parts[2].trim();
         let meta_raw = parts[3].trim();
-        let first_u_raw = parts.get(4).map(|s| s.trim()).unwrap_or("");
+        let first_u_raw = parts.get(4).map_or("", |s| s.trim());
         if meta_raw.is_empty() {
             continue;
         }

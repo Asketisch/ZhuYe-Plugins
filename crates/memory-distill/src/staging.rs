@@ -148,27 +148,45 @@ impl StagingStore {
     ) -> Result<ReviewReport, DistillError> {
         let mut doc = self.load_file()?;
         let mut report = ReviewReport::default();
-        let mut kept: Vec<StagingItem> = Vec::with_capacity(doc.items.len());
+        let remaining = doc.items;
+        let mut kept: Vec<StagingItem> = Vec::with_capacity(remaining.len());
 
-        for item in doc.items.drain(..) {
+        let mut iter = remaining.into_iter();
+        while let Some(item) = iter.next() {
             let selected = all || ids.iter().any(|id| id == &item.id);
             if !selected {
                 kept.push(item);
                 continue;
             }
-            match apply_staging_item(&item.payload, bridge, agent_type, enrich_keywords)? {
-                ApplyStatus::Applied(msg) => {
+            match apply_staging_item(&item.payload, bridge, agent_type, enrich_keywords) {
+                Ok(ApplyStatus::Applied(msg)) => {
                     report.approved += 1;
                     report.details.push(format!("[{}] {}", item.id, msg));
+                    // 修复原因/依据：每成功写入一条立即移除并落盘，避免中途报错导致重试重复应用。
+                    let mut snapshot = kept.clone();
+                    snapshot.extend(iter.clone());
+                    doc.items = snapshot;
+                    self.save_file(&doc)?;
                 }
-                ApplyStatus::Tombstoned(msg) => {
+                Ok(ApplyStatus::Tombstoned(msg)) => {
                     report.skipped_tombstoned += 1;
                     report.details.push(format!("[{}] {}", item.id, msg));
+                    let mut snapshot = kept.clone();
+                    snapshot.extend(iter.clone());
+                    doc.items = snapshot;
+                    self.save_file(&doc)?;
                 }
-                ApplyStatus::Conflict(msg) => {
+                Ok(ApplyStatus::Conflict(msg)) => {
                     report.conflicts += 1;
                     report.details.push(format!("[{}] {}", item.id, msg));
                     kept.push(item);
+                }
+                Err(err) => {
+                    kept.push(item);
+                    kept.extend(iter);
+                    doc.items = kept;
+                    let _ = self.save_file(&doc);
+                    return Err(err);
                 }
             }
         }
@@ -296,8 +314,12 @@ fn apply_staging_item(
             )? {
                 StoreWriteOutcome::Written { .. } => {
                     for drop_key in &proposal.drop_keys {
-                        if drop_key != &keep_key {
-                            bridge.delete_entry(*scope, agent_type, drop_key)?;
+                        // 修复原因/依据：drop_keys 来自模型输出或待审文件，删除前必须经 sanitize_entry_key 校验。
+                        let Some(safe_drop) = sanitize_entry_key(drop_key) else {
+                            continue;
+                        };
+                        if safe_drop != keep_key {
+                            bridge.delete_entry(*scope, agent_type, &safe_drop)?;
                         }
                     }
                     Ok(ApplyStatus::Applied(format!(

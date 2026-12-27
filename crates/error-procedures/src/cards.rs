@@ -257,7 +257,12 @@ pub fn parse_card_md(raw: &str, fallback_id: &str, source: &str) -> Option<Proce
             continue;
         };
         let key = k.trim().to_ascii_lowercase();
-        let val = v.trim().trim_matches('"').trim_matches('\'');
+        let raw_val = v.trim();
+        let val = if key == "pattern" {
+            raw_val
+        } else {
+            raw_val.trim_matches('"').trim_matches('\'')
+        };
         match key.as_str() {
             "id" if !val.is_empty() => id = val.to_string(),
             "tool" if !val.is_empty() => tool = val.to_string(),
@@ -307,17 +312,23 @@ pub fn parse_card_md(raw: &str, fallback_id: &str, source: &str) -> Option<Proce
     })
 }
 
+fn sanitize_fm_field(raw: &str) -> String {
+    raw.trim().replace(['\r', '\n'], " ")
+}
+
 /// 将经验卡序列化为 Markdown 文件写入目标目录。
 pub fn save_card(dir: &Path, card: &ProcedureCard) -> Result<PathBuf, String> {
     let clean_id = sanitize_id(&card.id)?;
     let path = dir.join(format!("{clean_id}.md"));
     let updated = Utc::now().to_rfc3339();
+    // 修复原因/依据：剔除所有 frontmatter 字段中的 \r/\n，防止经 tool/pattern/tags 注入伪造元数据键。
+    let clean_tags: Vec<String> = card.tags.iter().map(|t| sanitize_fm_field(t)).collect();
     let content = format!(
         "---\nid: {clean_id}\ntool: {}\npattern: {}\nhint: {}\ntags: {}\nhits: {}\nhelpful: {}\nupdated_at: {updated}\n---\n\n{}\n",
-        card.tool.trim(),
-        card.pattern.trim(),
-        card.hint.trim().replace('\n', " "),
-        card.tags.join(", "),
+        sanitize_fm_field(&card.tool),
+        sanitize_fm_field(&card.pattern),
+        sanitize_fm_field(&card.hint),
+        clean_tags.join(", "),
         card.hits,
         card.helpful,
         if card.detail.trim().is_empty() {
@@ -348,13 +359,14 @@ pub fn match_cards(
         if !tool_ok {
             continue;
         }
-        let is_hit = Regex::new(&card.pattern)
-            .map(|re| re.is_match(error_text))
-            .unwrap_or_else(|_| {
+        let is_hit = Regex::new(&card.pattern).map_or_else(
+            |_| {
                 error_text
                     .to_ascii_lowercase()
                     .contains(&card.pattern.to_ascii_lowercase())
-            });
+            },
+            |re| re.is_match(error_text),
+        );
         if is_hit {
             matched.push(card.clone());
         }

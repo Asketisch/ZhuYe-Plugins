@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
-use zhuye_plugin_mcp::{atomic_write_bytes, atomic_write_bytes_private, ensure_private_dir};
+use zhuye_plugin_mcp::{atomic_write_bytes_private, ensure_private_dir};
 
 use crate::config::VaultConfig;
 
@@ -24,8 +24,9 @@ pub const TRACKED_CONFIG_FILES: &[&str] = &[
 ];
 
 static SECRET_KV_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    // 修复原因/依据：移除行首锚点 `^`，使同一行内联的 api_key=.../token:... 也能被脱敏。
     regex::Regex::new(
-        r#"(?im)^(\s*(?:export\s+)?["']?[A-Za-z0-9_.-]*(?:api_key|apikey|token|secret|password|passwd|private_key|webhook_url|bearer)[A-Za-z0-9_.-]*["']?\s*[:=]\s*)(?:(["'])([^"'\r\n]+)(["'])|([^\s#'"]+))"#,
+        r#"(?i)(\b(?:export\s+)?["']?[A-Za-z0-9_.-]*(?:api_key|apikey|token|secret|password|passwd|private_key|webhook_url|bearer)[A-Za-z0-9_.-]*["']?\s*[:=]\s*)(?:(["'])([^"'\r\n]+)(["'])|([^\s#'",;}]+))"#,
     )
     .expect("secret kv regex")
 });
@@ -69,8 +70,13 @@ pub fn redact_config_text(raw: &str) -> String {
 
 /// 创建一份本地配置快照（保留原始哈希供 diff，不修改任何线上配置）。
 pub fn create_snapshot(cfg: &VaultConfig, label: &str) -> Result<SnapshotManifest, String> {
+    use std::hash::{BuildHasher, Hasher};
     let home = cfg.home_dir();
-    let ts = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+    let ts = Utc::now().format("%Y%m%dT%H%M%S%3fZ").to_string();
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u32(std::process::id());
+    hasher.write_i64(Utc::now().timestamp_nanos_opt().unwrap_or_default());
+    let nonce = format!("{:08x}", hasher.finish() as u32);
     let clean_label: String = label
         .trim()
         .to_ascii_lowercase()
@@ -85,9 +91,9 @@ pub fn create_snapshot(cfg: &VaultConfig, label: &str) -> Result<SnapshotManifes
         .take(32)
         .collect();
     let id = if clean_label.is_empty() {
-        format!("snap-{ts}")
+        format!("snap-{ts}-{nonce}")
     } else {
-        format!("snap-{ts}-{clean_label}")
+        format!("snap-{ts}-{nonce}-{clean_label}")
     };
     let snapshots_root = cfg.resolved_snapshots_dir();
     ensure_private_dir(&snapshots_root)?;
@@ -108,7 +114,7 @@ pub fn create_snapshot(cfg: &VaultConfig, label: &str) -> Result<SnapshotManifes
     }
 
     let manifest = SnapshotManifest {
-        id: id.clone(),
+        id,
         label: label.trim().to_string(),
         created_at: Utc::now().to_rfc3339(),
         files,
@@ -254,7 +260,8 @@ pub fn export_redacted_bundle(
     if let Some(out) = output_path {
         let bytes =
             serde_json::to_vec_pretty(&bundle).map_err(|e| format!("序列化导出包失败: {e}"))?;
-        atomic_write_bytes(out, &bytes)?;
+        // 修复原因/依据：导出文件即使经过正则脱敏仍可能含非标准凭据，写入时直接设为 0o600。
+        atomic_write_bytes_private(out, &bytes)?;
         return Ok(json!({
             "output_path": out.display().to_string(),
             "file_count": files.len(),
@@ -294,7 +301,17 @@ pub fn run_doctor(cfg: &VaultConfig) -> Value {
             use std::os::unix::fs::PermissionsExt;
             if let Ok(meta) = std::fs::metadata(&p) {
                 let mode = meta.permissions().mode() & 0o777;
-                if mode & 0o044 != 0 && (rel.contains("config") || rel.contains("mcp")) {
+                if mode & 0o044 != 0
+                    && (rel.contains("config")
+                        || rel.contains("mcp")
+                        || matches!(
+                            *rel,
+                            "permissions.toml"
+                                | "settings.toml"
+                                | "preferences.json"
+                                | "hooks.json"
+                        ))
+                {
                     issues.push(json!({
                         "severity": "warn",
                         "file": rel,
@@ -354,11 +371,10 @@ pub fn run_doctor(cfg: &VaultConfig) -> Value {
                 && let Ok(rel) = entry.path().strip_prefix(&home)
                 && let Ok(meta) = entry.metadata()
             {
-                let top = rel
-                    .components()
-                    .next()
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "root".to_string());
+                let top = rel.components().next().map_or_else(
+                    || "root".to_string(),
+                    |c| c.as_os_str().to_string_lossy().into_owned(),
+                );
                 *dir_sizes.entry(top).or_default() += meta.len();
             }
         }

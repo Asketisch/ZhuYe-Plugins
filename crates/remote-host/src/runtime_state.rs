@@ -161,10 +161,17 @@ impl SidecarState {
         }
         // 在等待响应前立刻释放出站 sender 克隆，防止断链后在途请求拖住 write_task.await。
         drop(tx);
-        tokio::time::timeout(std::time::Duration::from_secs(60), res_rx)
-            .await
-            .map_err(|_| "等待宿主反向响应超时".to_string())?
-            .map_err(|_| "宿主反向响应通道提前断开".to_string())?
+        match tokio::time::timeout(std::time::Duration::from_secs(60), res_rx).await {
+            Ok(Ok(res)) => res,
+            Ok(Err(_)) => {
+                self.inner.pending_rev.lock().await.remove(&rev_id);
+                Err("宿主反向响应通道提前断开".to_string())
+            }
+            Err(_) => {
+                self.inner.pending_rev.lock().await.remove(&rev_id);
+                Err("等待宿主反向响应超时".to_string())
+            }
+        }
     }
 
     /// 完成对应 `rev_id` 的宿主反向响应唤醒。

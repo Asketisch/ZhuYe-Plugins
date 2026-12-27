@@ -2,24 +2,59 @@
 
 use std::collections::HashMap;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio_util::sync::CancellationToken;
-use zhuye_remote_ipc::SidecarPushEvent;
+use zhuye_remote_ipc::{RemoteHost, SidecarPushEvent};
 
+use super::known_hosts::ensure_host_trusted_for_cli;
 use super::transport::{
-    effective_path, format_ssh_path_option, known_hosts_path, resolve_ssh_tool, validate_ssh_target,
+    effective_path, format_ssh_path_option, known_hosts_path, resolve_ssh_tool,
+    validate_ssh_target, validate_ssh_user,
 };
 use crate::runtime_state::SidecarState;
 use crate::win_process::apply_windows_no_window_tokio;
 
-static SSH_SHELLS: LazyLock<Mutex<HashMap<String, CancellationToken>>> =
+static NEXT_SHELL_GEN: AtomicU64 = AtomicU64::new(1);
+static SSH_SHELLS: LazyLock<Mutex<HashMap<String, (u64, CancellationToken)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// 拼装无交互 SSH 命令参数。
+fn parse_shell_target(raw: &str) -> Result<RemoteHost, String> {
+    let trimmed = raw.trim();
+    let (user, host) = match trimmed.split_once('@') {
+        Some((u, h)) => (
+            Some(validate_ssh_user(u)?.to_string()),
+            validate_ssh_target(h)?,
+        ),
+        None => (None, validate_ssh_target(trimmed)?),
+    };
+    Ok(RemoteHost {
+        name: host.to_string(),
+        host: host.to_string(),
+        port: 22,
+        user,
+        sync_local_models: false,
+        ..RemoteHost::default()
+    })
+}
+
+/// 拼装无交互 SSH 命令参数（强制 `StrictHostKeyChecking=yes`）。
 pub fn ssh_shell_argv(host: &str, cmd: &str) -> Result<Vec<String>, String> {
+    ssh_shell_argv_with_known_hosts(
+        host,
+        cmd,
+        known_hosts_path().map(|p| p.display().to_string()),
+    )
+}
+
+fn ssh_shell_argv_with_known_hosts(
+    host: &str,
+    cmd: &str,
+    kh_file: Option<String>,
+) -> Result<Vec<String>, String> {
     let host = validate_ssh_target(host)?;
     let bin = resolve_ssh_tool("ssh", None);
     let mut argv = vec![
@@ -28,13 +63,12 @@ pub fn ssh_shell_argv(host: &str, cmd: &str) -> Result<Vec<String>, String> {
         "BatchMode=yes".to_string(),
         "-o".to_string(),
         "ConnectTimeout=10".to_string(),
+        "-o".to_string(),
+        "StrictHostKeyChecking=yes".to_string(),
     ];
-    if let Some(kh) = known_hosts_path() {
+    if let Some(kh) = kh_file {
         argv.push("-o".to_string());
-        argv.push(format_ssh_path_option(
-            "UserKnownHostsFile",
-            &kh.display().to_string(),
-        ));
+        argv.push(format_ssh_path_option("UserKnownHostsFile", &kh));
     }
     argv.push(host.to_string());
     argv.push(cmd.to_string());
@@ -48,7 +82,9 @@ pub async fn start_ssh_shell(
     host: &str,
     cmd_str: &str,
 ) -> Result<(), String> {
-    let mut argv = ssh_shell_argv(host, cmd_str)?;
+    let remote = parse_shell_target(host)?;
+    let kh = ensure_host_trusted_for_cli(&remote).await?;
+    let mut argv = ssh_shell_argv_with_known_hosts(host, cmd_str, kh)?;
     let bin = argv.remove(0);
     let mut command = tokio::process::Command::new(&bin);
     if let Some(path) = effective_path() {
@@ -67,11 +103,16 @@ pub async fn start_ssh_shell(
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
 
+    let generation = NEXT_SHELL_GEN.fetch_add(1, Ordering::Relaxed);
     let cancel = CancellationToken::new();
-    SSH_SHELLS
+    // 修复原因/依据：覆盖同名 id 时先取消旧进程，并通过代际号避免旧任务退出误删新会话条目。
+    if let Some((_, old_cancel)) = SSH_SHELLS
         .lock()
         .map_err(|e| e.to_string())?
-        .insert(id.clone(), cancel.clone());
+        .insert(id.clone(), (generation, cancel.clone()))
+    {
+        old_cancel.cancel();
+    }
 
     let state_out = state.clone();
     let id_out = id.clone();
@@ -105,10 +146,8 @@ pub async fn start_ssh_shell(
 
     let state_wait = state.clone();
     tokio::spawn(async move {
-        let mut was_cancelled = false;
         let code_data = tokio::select! {
             _ = cancel.cancelled() => {
-                was_cancelled = true;
                 let _ = child.kill().await;
                 let _ = tokio::time::timeout(Duration::from_millis(200), child.wait()).await;
                 "killed".to_string()
@@ -120,26 +159,23 @@ pub async fn start_ssh_shell(
                 }
             }
         };
-        if was_cancelled {
-            // 修复原因/依据：被取消的命令可能留下仍持有 stdout/stderr 管道的孙进程，
-            // 短超时后直接 abort 排空任务，防止悬挂并泄漏 SSH_SHELLS 条目。
-            if tokio::time::timeout(Duration::from_millis(250), &mut out_task)
-                .await
-                .is_err()
-            {
-                out_task.abort();
-            }
-            if tokio::time::timeout(Duration::from_millis(250), &mut err_task)
-                .await
-                .is_err()
-            {
-                err_task.abort();
-            }
-        } else {
-            let _ = out_task.await;
-            let _ = err_task.await;
+        // 修复原因/依据：无论正常退出还是被取消，孙进程均可能继承 stdout/stderr 管道，
+        // 统一加短超时并在超时后 abort 排空任务，防止任务悬挂与 SSH_SHELLS 泄漏。
+        if tokio::time::timeout(Duration::from_millis(250), &mut out_task)
+            .await
+            .is_err()
+        {
+            out_task.abort();
         }
-        if let Ok(mut map) = SSH_SHELLS.lock() {
+        if tokio::time::timeout(Duration::from_millis(250), &mut err_task)
+            .await
+            .is_err()
+        {
+            err_task.abort();
+        }
+        if let Ok(mut map) = SSH_SHELLS.lock()
+            && map.get(&id).is_some_and(|(g, _)| *g == generation)
+        {
             map.remove(&id);
         }
         state_wait.push_event(SidecarPushEvent::SshShellExited {
@@ -154,7 +190,7 @@ pub async fn start_ssh_shell(
 /// 终止指定 ID 的运行中 SSH Shell 会话。
 pub fn kill_ssh_shell(id: &str) {
     if let Ok(mut map) = SSH_SHELLS.lock()
-        && let Some(cancel) = map.remove(id)
+        && let Some((_, cancel)) = map.remove(id)
     {
         cancel.cancel();
     }

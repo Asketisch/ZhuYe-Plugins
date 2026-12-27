@@ -155,8 +155,10 @@ pub fn parse_hn_json(v: &Value, max_results: usize) -> Vec<SearchHit> {
             .get("url")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("https://news.ycombinator.com/item?id={object_id}"));
+            .map_or_else(
+                || format!("https://news.ycombinator.com/item?id={object_id}"),
+                str::to_string,
+            );
         if title.is_empty() {
             continue;
         }

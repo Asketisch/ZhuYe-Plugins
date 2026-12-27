@@ -142,7 +142,7 @@ pub async fn browse_remote_dirs(
     path: Option<String>,
     password: Option<String>,
 ) -> Result<RemoteDirBrowseListing, String> {
-    let req = path.as_deref().map(str::trim).unwrap_or("");
+    let req = path.as_deref().map_or("", str::trim);
     if req.chars().any(|c| matches!(c, '\0' | '\n' | '\r')) {
         return Err("目录路径包含非法控制字符".into());
     }

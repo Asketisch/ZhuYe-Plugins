@@ -31,9 +31,7 @@ pub fn load_tabular_file(
     }
     let raw = std::fs::read_to_string(path)
         .map_err(|e| format!("读取文件 {} 失败（仅支持 UTF-8 文本）: {e}", path.display()))?;
-    let fmt = format_hint
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_else(|| infer_format_from_path(path));
+    let fmt = format_hint.map_or_else(|| infer_format_from_path(path), str::to_ascii_lowercase);
 
     match fmt.as_str() {
         "csv" => Ok(parse_delimited(&raw, ',')),
@@ -291,15 +289,14 @@ pub fn render_json_records(headers: &[String], rows: &[Vec<String>], jsonl: bool
 fn row_to_map(headers: &[String], row: &[String]) -> Map<String, Value> {
     let mut map = Map::new();
     for (idx, h) in headers.iter().enumerate() {
-        let raw = row.get(idx).map(String::as_str).unwrap_or("");
+        let raw = row.get(idx).map_or("", String::as_str);
         let val = if raw.is_empty() {
             Value::Null
         } else if let Ok(i) = raw.parse::<i64>() {
             Value::Number(i.into())
         } else if let Ok(f) = raw.parse::<f64>() {
             serde_json::Number::from_f64(f)
-                .map(Value::Number)
-                .unwrap_or_else(|| Value::String(raw.to_string()))
+                .map_or_else(|| Value::String(raw.to_string()), Value::Number)
         } else if raw.eq_ignore_ascii_case("true") {
             Value::Bool(true)
         } else if raw.eq_ignore_ascii_case("false") {

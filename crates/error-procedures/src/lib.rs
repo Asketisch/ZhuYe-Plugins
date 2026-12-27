@@ -169,8 +169,12 @@ pub fn dispatch_tool(name: &str, args: &Value, cfg: &ProceduresConfig) -> Value 
                 };
                 w.join(".zhuye").join("procedures")
             };
+            let clean_id = match sanitize_id(id) {
+                Ok(v) => v,
+                Err(e) => return err_text(e),
+            };
             let card = ProcedureCard {
-                id: id.to_string(),
+                id: clean_id.clone(),
                 tool: opt_str(args, "tool").unwrap_or("*").to_string(),
                 pattern: pattern.to_string(),
                 hint: hint.to_string(),
@@ -183,7 +187,7 @@ pub fn dispatch_tool(name: &str, args: &Value, cfg: &ProceduresConfig) -> Value 
             };
             match save_card(&target_dir, &card) {
                 Ok(p) => ok_json(
-                    &json!({ "id": card.id, "scope": scope, "path": p.display().to_string() }),
+                    &json!({ "id": clean_id, "scope": scope, "path": p.display().to_string() }),
                 ),
                 Err(e) => err_text(e),
             }
@@ -324,7 +328,11 @@ pub fn evaluate_error_hook(raw: &str, cfg: &ProceduresConfig) -> Value {
         _ => return json!({ "decision": "allow" }),
     };
 
-    let ws_opt = std::env::current_dir().ok();
+    let ws_opt = ev
+        .pointer("/ctx/workspace")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from);
     let cards = load_all_cards(cfg, ws_opt.as_deref());
     let hits = match_cards(&cards, tool, &err_text, cfg.max_hints_per_error);
     if hits.is_empty() {
@@ -411,5 +419,70 @@ mod tests {
         let resp2 = evaluate_error_hook(&bash_err.to_string(), &cfg);
         assert_eq!(resp2["decision"], json!("inject"));
         assert!(resp2["content"].as_str().unwrap().contains("node-eresolve"));
+    }
+
+    #[test]
+    fn preserves_pattern_quotes_strips_newlines_and_uses_ctx_workspace() {
+        let dir = TempDir::new().unwrap();
+        let cfg = ProceduresConfig {
+            global_dir: dir.path().join("global").display().to_string(),
+            ..ProceduresConfig::default()
+        };
+        let added_inject = dispatch_tool(
+            "proc_add",
+            &json!({
+                "workspace": dir.path().display().to_string(),
+                "id": "Inject_Test",
+                "tool": "bash\ninjected: true",
+                "pattern": "INJECT_PAT",
+                "hint": "检查引号\r\n第二行",
+                "tags": ["a\nb"]
+            }),
+            &cfg,
+        );
+        let inject_parsed: Value =
+            serde_json::from_str(added_inject["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(inject_parsed["id"], json!("inject_test"));
+        let raw_md =
+            std::fs::read_to_string(dir.path().join(".zhuye/procedures/inject_test.md")).unwrap();
+        assert!(
+            !raw_md.contains("\ninjected:"),
+            "frontmatter 不应出现注入键: {raw_md}"
+        );
+
+        let added = dispatch_tool(
+            "proc_add",
+            &json!({
+                "workspace": dir.path().display().to_string(),
+                "id": "My_Card",
+                "tool": "bash",
+                "pattern": r#""MY_QUOTED_ERR""#,
+                "hint": "检查引号\r\n第二行",
+                "tags": ["a\nb"]
+            }),
+            &cfg,
+        );
+        let text = added["content"][0]["text"].as_str().unwrap();
+        let parsed: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(parsed["id"], json!("my_card"));
+
+        let loaded = load_all_cards(&cfg, Some(dir.path()));
+        let inject_card = loaded.iter().find(|c| c.id == "inject_test").unwrap();
+        assert!(!inject_card.tool.contains('\n') && !inject_card.hint.contains('\r'));
+        assert!(inject_card.tags.iter().all(|t| !t.contains('\n')));
+
+        let card = loaded.iter().find(|c| c.id == "my_card").unwrap();
+        assert_eq!(card.pattern, r#""MY_QUOTED_ERR""#);
+        assert!(!card.hint.contains('\r') && !card.hint.contains('\n'));
+
+        let ev = json!({
+            "kind": "post_tool_use_failure",
+            "tool": "bash",
+            "ctx": { "workspace": dir.path().display().to_string() },
+            "error": r#"hit "MY_QUOTED_ERR" now"#
+        });
+        let hook_out = evaluate_error_hook(&ev.to_string(), &cfg);
+        assert_eq!(hook_out["decision"], json!("inject"));
+        assert!(hook_out["content"].as_str().unwrap().contains("my_card"));
     }
 }

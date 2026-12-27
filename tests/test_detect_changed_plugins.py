@@ -48,8 +48,11 @@ class ChangedPluginsAndMatrixTest(unittest.TestCase):
                 "agent-swarm",
                 "api-client",
                 "bin-recon",
+                "browser",
                 "change-sandbox",
                 "code-graph",
+                "code-search",
+                "computer-use",
                 "config-vault",
                 "data-workbench",
                 "dev-flow",
@@ -61,7 +64,10 @@ class ChangedPluginsAndMatrixTest(unittest.TestCase):
                 "forge-ops",
                 "free-search",
                 "frontend-design",
+                "git-tools",
                 "infra-ops",
+                "kms",
+                "memory-distill",
                 "notify-bridge",
                 "openwiki",
                 "output-compactor",
@@ -74,6 +80,7 @@ class ChangedPluginsAndMatrixTest(unittest.TestCase):
                 "security-guard",
                 "session-insights",
                 "session-scope",
+                "shell",
                 "spec-review",
                 "task-board",
                 "think-graph",
@@ -87,7 +94,7 @@ class ChangedPluginsAndMatrixTest(unittest.TestCase):
         self.assertEqual(len(kms["matrix"]), 6)
 
         rc = resolve_release_matrix.resolve_plugin_release(plugin="remote-connect")
-        self.assertEqual(rc["tag"], "remote-connect-v0.1.5")
+        self.assertEqual(rc["tag"], "remote-connect-v0.1.6")
         self.assertEqual(len(rc["matrix"]), 6)
 
         demo = resolve_release_matrix.resolve_plugin_release(plugin="plugin-demo")

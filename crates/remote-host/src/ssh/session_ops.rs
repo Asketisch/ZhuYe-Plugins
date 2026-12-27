@@ -84,7 +84,6 @@ pub(super) fn spawn_ssh_pumps(
             exit_code,
         };
         let msg = reason
-            .clone()
             .unwrap_or_else(|| "SSH 连接已断开，可点击重连以 `--resume` 恢复会话".to_string());
         state.push_event(SidecarPushEvent::ScopedRemoteEvent {
             sid: sid_str.clone(),

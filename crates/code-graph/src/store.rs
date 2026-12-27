@@ -132,7 +132,7 @@ impl GraphStore {
             let Some(lang) = detect_lang(&norm) else {
                 continue;
             };
-            if entry.metadata().map(|m| m.len()).unwrap_or(u64::MAX) > MAX_FILE_BYTES {
+            if entry.metadata().map_or(u64::MAX, |m| m.len()) > MAX_FILE_BYTES {
                 continue;
             }
             let Ok(content) = std::fs::read_to_string(entry.path()) else {
@@ -298,7 +298,7 @@ impl GraphStore {
             for next in self.direct_callees(&last)? {
                 let sym = next["symbol"].as_str().unwrap_or("").to_string();
                 if sym == to {
-                    let mut found = path.clone();
+                    let mut found = path;
                     found.push(sym);
                     return Ok(json!({ "found": true, "hops": found.len() - 1, "path": found }));
                 }

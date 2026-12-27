@@ -49,6 +49,7 @@ fn sanitize_proxy_prefix(raw: Option<&str>) -> Option<String> {
     }
     if s.chars().any(|c| {
         c.is_whitespace()
+            || c.is_control()
             || matches!(
                 c,
                 '\'' | '"' | '$' | ';' | '`' | '\\' | '|' | '&' | '<' | '>' | '(' | ')'
@@ -122,10 +123,15 @@ fn build_shell_prefix_lists(opts: &DownloadAccelSnapshot) -> (String, String) {
 /// 生成锁定 submodule 版本且优先通过 `gh-proxy` 加速的 POSIX 安装脚本。
 pub fn script_with_accel(opts: &DownloadAccelSnapshot, submodule_ver: &str) -> String {
     let clean_ver = submodule_ver.trim().trim_start_matches(['v', 'V']);
-    let sub_tag = if clean_ver.is_empty() {
-        "v0.1.27".to_string()
-    } else {
+    // 修复原因/依据：对版本号执行严格字符白名单校验，防止拼入远端 POSIX shell 脚本时发生注入。
+    let valid_ver = !clean_ver.is_empty()
+        && clean_ver
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'));
+    let sub_tag = if valid_ver {
         format!("v{clean_ver}")
+    } else {
+        "v0.1.27".to_string()
     };
     let (meta_prefixes, asset_prefixes) = build_shell_prefix_lists(opts);
     let template = r#"set -eu
@@ -353,27 +359,40 @@ async fn run_remote_bootstrap_script(
     let mut child = command
         .spawn()
         .map_err(|e| (None, spawn_error_message(&bin, e)))?;
-    {
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| (None, "ssh 子进程无 stdin".to_string()))?;
-        stdin
-            .write_all(payload.as_bytes())
-            .await
-            .map_err(|e| (None, format!("写入安装脚本失败: {e}")))?;
-    }
-    let out = tokio::time::timeout(Duration::from_secs(300), child.wait_with_output())
+    // 修复原因/依据：并发写入安装脚本与有界排空 stdout/stderr，避免大脚本/大输出引发管道死锁与无界缓冲。
+    let (write_err, status, stdout, stderr_bytes) =
+        super::workspace_proxy::run_child_with_stdin_bounded(
+            &mut child,
+            Duration::from_secs(300),
+            256 * 1024,
+            256 * 1024,
+            "远端安装脚本执行超时",
+            |mut stdin| async move {
+                stdin
+                    .write_all(payload.as_bytes())
+                    .await
+                    .map_err(|e| format!("写入安装脚本失败: {e}"))?;
+                let _ = stdin.shutdown().await;
+                Ok(())
+            },
+        )
         .await
-        .map_err(|_| (Some(6), "远端安装脚本执行超时".to_string()))?
-        .map_err(|e| (None, format!("等待安装进程失败: {e}")))?;
+        .map_err(|e| (Some(6), e))?;
     drop(askpass_guard);
-    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
-    if !out.status.success() {
-        let code = out.status.code();
+    let stderr = String::from_utf8_lossy(&stderr_bytes).to_string();
+    if !status.success() {
+        let code = status.code();
+        if let Some(we) = write_err
+            && stderr.trim().is_empty()
+        {
+            return Err((code, we));
+        }
         return Err((code, exit_message(code, &stderr)));
     }
-    let version = String::from_utf8_lossy(&out.stdout)
+    if let Some(we) = write_err {
+        return Err((None, we));
+    }
+    let version = String::from_utf8_lossy(&stdout)
         .lines()
         .rev()
         .find(|l| !l.trim().is_empty())

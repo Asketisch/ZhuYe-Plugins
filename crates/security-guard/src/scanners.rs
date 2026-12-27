@@ -113,6 +113,29 @@ pub fn mask_secret(raw: &str) -> String {
     format!("{head}***{tail} (len={})", chars.len())
 }
 
+static COMPILED_SECRET_RULES: std::sync::LazyLock<Vec<(&'static SecretRule, Regex)>> =
+    std::sync::LazyLock::new(|| {
+        SECRET_RULES
+            .iter()
+            .filter_map(|r| Regex::new(r.pattern).ok().map(|re| (r, re)))
+            .collect()
+    });
+
+static ASSIGN_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+    Regex::new(
+        r#"(?i)(?:api_key|apikey|secret|token|password|passwd|private_key|auth_token)\s*[:=]\s*["']([A-Za-z0-9+/_=\-]{20,})["']"#,
+    )
+    .expect("assign regex valid")
+});
+
+/// 仅针对匹配到的密钥值本身判断是否为打码或占位符，避免同行其它占位词屏蔽真实密钥。
+fn is_placeholder_value(val: &str) -> bool {
+    val.contains("***")
+        || (!val.is_empty() && val.chars().all(|c| c == '*'))
+        || val.contains("EXAMPLE")
+        || val.to_ascii_lowercase().contains("placeholder")
+}
+
 /// 扫描一段文本中的密钥命中（同时供 MCP 扫描与 PreToolUse Hook 复用）。
 pub fn scan_text_for_secrets(
     text: &str,
@@ -120,27 +143,18 @@ pub fn scan_text_for_secrets(
     entropy_threshold: f64,
     limit: usize,
 ) -> Vec<Value> {
-    let compiled: Vec<(&SecretRule, Regex)> = SECRET_RULES
-        .iter()
-        .filter_map(|r| Regex::new(r.pattern).ok().map(|re| (r, re)))
-        .collect();
-    let assign_re = Regex::new(
-        r#"(?i)(?:api_key|apikey|secret|token|password|passwd|private_key|auth_token)\s*[:=]\s*["']([A-Za-z0-9+/_=\-]{20,})["']"#,
-    )
-    .ok();
-
     let mut findings = Vec::new();
     for (idx, line) in text.lines().enumerate() {
         if findings.len() >= limit {
             break;
         }
         let line_no = idx + 1;
-        if line.contains("***") || line.contains("EXAMPLE") || line.contains("placeholder") {
-            continue;
-        }
         let mut matched_line = false;
-        for (rule, re) in &compiled {
-            if let Some(m) = re.find(line) {
+        for (rule, re) in COMPILED_SECRET_RULES.iter() {
+            if let Some(m) = re
+                .find_iter(line)
+                .find(|m| !is_placeholder_value(m.as_str()))
+            {
                 findings.push(json!({
                     "rule": rule.id,
                     "title": rule.title,
@@ -153,21 +167,26 @@ pub fn scan_text_for_secrets(
                 break;
             }
         }
-        if !matched_line
-            && let Some(re) = &assign_re
-            && let Some(caps) = re.captures(line)
-            && let Some(secret_val) = caps.get(1)
-        {
-            let val = secret_val.as_str();
-            if shannon_entropy(val) >= entropy_threshold {
-                findings.push(json!({
-                    "rule": "high-entropy-assignment",
-                    "title": "High-Entropy Credential Assignment",
-                    "severity": "medium",
-                    "file": file_label,
-                    "line": line_no,
-                    "preview": mask_secret(val),
-                }));
+        if !matched_line {
+            for caps in ASSIGN_RE.captures_iter(line) {
+                let Some(secret_val) = caps.get(1) else {
+                    continue;
+                };
+                let val = secret_val.as_str();
+                if is_placeholder_value(val) {
+                    continue;
+                }
+                if shannon_entropy(val) >= entropy_threshold {
+                    findings.push(json!({
+                        "rule": "high-entropy-assignment",
+                        "title": "High-Entropy Credential Assignment",
+                        "severity": "medium",
+                        "file": file_label,
+                        "line": line_no,
+                        "preview": mask_secret(val),
+                    }));
+                    break;
+                }
             }
         }
     }
@@ -231,9 +250,10 @@ pub fn scan_path_secrets(
             .display()
             .to_string();
         let label = if rel.is_empty() {
-            path.file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.display().to_string())
+            path.file_name().map_or_else(
+                || path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            )
         } else {
             rel
         };

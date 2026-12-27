@@ -270,3 +270,22 @@ async fn handshake_endpoints_redact_workspace_and_session_when_sharing_disabled(
 
     let _ = stop_tx.send(true);
 }
+
+#[test]
+fn http_parser_rejects_extra_request_line_token_missing_colon_and_duplicate_singular_headers() {
+    for raw in [
+        b"GET /status HTTP/1.1 EXTRA\r\nHost: 127.0.0.1\r\n\r\n".as_slice(),
+        b"GET /status HTTP/1.1\r\nHost 127.0.0.1\r\n\r\n".as_slice(),
+        b"GET /status HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n".as_slice(),
+        b"GET /status HTTP/1.1\r\nHost: a\r\nOrigin: http://a\r\nOrigin: http://b\r\n\r\n".as_slice(),
+        b"GET /status HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer x\r\nAuthorization: Bearer y\r\n\r\n"
+            .as_slice(),
+    ] {
+        assert_eq!(
+            super::http::parse_http_headers(raw).err().map(|e| e.0),
+            Some(400),
+            "应拒绝畸形 HTTP 头: {}",
+            String::from_utf8_lossy(raw)
+        );
+    }
+}

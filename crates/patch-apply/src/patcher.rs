@@ -73,22 +73,35 @@ pub fn parse_unified_diff(diff: &str) -> Result<Vec<FilePatch>, String> {
                 let (old_start, old_count, new_start, new_count) = parse_hunk_header(lines[i])?;
                 i += 1;
                 let mut hlines = Vec::new();
+                let mut old_seen = 0usize;
+                let mut new_seen = 0usize;
                 while i < lines.len() {
                     let l = lines[i];
-                    if l.starts_with("@@ ") || l.starts_with("diff --git ") || l.starts_with("--- ")
+                    let hunk_done = old_seen >= old_count && new_seen >= new_count;
+                    // 修复原因/依据：hunk 未耗尽预期行数时，`--- ` 是删除以 `-- ` 开头的合法内容行（如 SQL 注释/YAML 分隔符），不得误判为新文件头。
+                    if hunk_done
+                        && (l.starts_with("@@ ")
+                            || l.starts_with("diff --git ")
+                            || l.starts_with("--- "))
                     {
                         break;
                     }
                     if let Some(rest) = l.strip_prefix('+') {
                         hlines.push(HunkLine::Add(rest.to_string()));
+                        new_seen += 1;
                     } else if let Some(rest) = l.strip_prefix('-') {
                         hlines.push(HunkLine::Remove(rest.to_string()));
+                        old_seen += 1;
                     } else if let Some(rest) = l.strip_prefix(' ') {
                         hlines.push(HunkLine::Context(rest.to_string()));
+                        old_seen += 1;
+                        new_seen += 1;
                     } else if l == "\\ No newline at end of file" {
                         // 忽略无尾换行标记
                     } else if l.is_empty() {
                         hlines.push(HunkLine::Context(String::new()));
+                        old_seen += 1;
+                        new_seen += 1;
                     } else {
                         break;
                     }
@@ -134,6 +147,9 @@ pub fn execute_patch(
     let ws_canon = strip_verbatim_prefix(&canonicalize_with_ancestor(workspace)?);
     let mut plans = Vec::new();
     let mut summaries = Vec::new();
+    // 维护同文件多段补丁的顺序内存视图，确保同文件多补丁按顺序叠加而非互相覆盖。
+    let mut staged: std::collections::HashMap<PathBuf, Option<String>> =
+        std::collections::HashMap::new();
 
     for fp in &patches {
         let is_create = fp.old_path == "/dev/null";
@@ -158,15 +174,45 @@ pub fn execute_patch(
             .filter(|l| matches!(l, HunkLine::Remove(_)))
             .count();
 
+        // 修复原因/依据：备份软链检查前移至 plan 阶段，确保触发拒绝时零文件被写入。
+        if cfg.create_backup && !is_create {
+            let bak = if is_delete {
+                abs.with_file_name(format!(
+                    "{}.bak",
+                    abs.file_name().unwrap_or_default().to_string_lossy()
+                ))
+            } else {
+                abs.with_extension(format!(
+                    "{}bak",
+                    abs.extension()
+                        .map(|e| format!("{}.", e.to_string_lossy()))
+                        .unwrap_or_default()
+                ))
+            };
+            if let Ok(meta) = std::fs::symlink_metadata(&bak)
+                && meta.file_type().is_symlink()
+            {
+                return Err(format!(
+                    "安全限制：拒绝写入符号链接备份目标 `{}`",
+                    bak.display()
+                ));
+            }
+        }
+
         if is_delete {
             if !cfg.allow_delete {
                 return Err(format!(
                     "安全门：补丁试图删除 `{rel}`，但 allow_delete=false"
                 ));
             }
-            if !abs.is_file() {
+            let exists = match staged.get(&abs) {
+                Some(v) => v.is_some(),
+                None => abs.is_file(),
+            };
+            if !exists {
                 return Err(format!("待删除文件不存在: `{rel}`"));
             }
+            staged.insert(abs.clone(), None);
             summaries.push(FileApplyPlan {
                 path: rel.clone(),
                 action: "delete",
@@ -180,7 +226,11 @@ pub fn execute_patch(
         }
 
         if is_create {
-            if abs.exists() {
+            let exists = match staged.get(&abs) {
+                Some(v) => v.is_some(),
+                None => abs.exists(),
+            };
+            if exists {
                 return Err(format!("新建文件冲突：`{rel}` 已存在"));
             }
             let mut created_lines = Vec::new();
@@ -195,6 +245,7 @@ pub fn execute_patch(
             if !body.is_empty() {
                 body.push('\n');
             }
+            staged.insert(abs.clone(), Some(body.clone()));
             summaries.push(FileApplyPlan {
                 path: rel.clone(),
                 action: "create",
@@ -211,9 +262,13 @@ pub fn execute_patch(
             continue;
         }
 
-        // 修改已有文件
-        let orig =
-            std::fs::read_to_string(&abs).map_err(|e| format!("读取目标文件 `{rel}` 失败: {e}"))?;
+        // 修改已有文件（优先基于同文件前一补丁的内存结果）
+        let orig = match staged.get(&abs) {
+            Some(Some(s)) => s.clone(),
+            Some(None) => return Err(format!("文件 `{rel}` 已被前序补丁删除")),
+            None => std::fs::read_to_string(&abs)
+                .map_err(|e| format!("读取目标文件 `{rel}` 失败: {e}"))?,
+        };
         let had_trailing_nl = orig.ends_with('\n');
         let mut content_lines: Vec<String> = orig.lines().map(str::to_string).collect();
         let mut offset: isize = 0;
@@ -259,6 +314,7 @@ pub fn execute_patch(
         if had_trailing_nl && !updated.is_empty() {
             updated.push('\n');
         }
+        staged.insert(abs.clone(), Some(updated.clone()));
         summaries.push(FileApplyPlan {
             path: rel.clone(),
             action: "modify",
@@ -463,6 +519,82 @@ mod tests {
             std::os::unix::fs::symlink(&ext_secret, &bak).unwrap();
             assert!(write_backup_no_follow(&target, &bak).is_err());
             assert_eq!(std::fs::read(&ext_secret).unwrap(), b"orig");
+        }
+    }
+
+    #[test]
+    fn handles_triple_dash_removal_multi_patch_same_file_and_plan_time_symlink_check() {
+        let ws = tempfile::TempDir::new().unwrap();
+        let cfg = PatchConfig {
+            allow_write: true,
+            allow_delete: true,
+            create_backup: true,
+            fuzz_lines: 0,
+        };
+        std::fs::write(ws.path().join("doc.sql"), "-- old\nSELECT 1;\n").unwrap();
+        let diff_dash = "\
+--- a/doc.sql
++++ b/doc.sql
+@@ -1,2 +1,2 @@
+--- old
++-- new
+ SELECT 1;
+";
+        execute_patch(ws.path(), diff_dash, &cfg, false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(ws.path().join("doc.sql")).unwrap(),
+            "-- new\nSELECT 1;\n"
+        );
+
+        // 同一文件两段补丁顺序叠加
+        let multi = "\
+--- a/doc.sql
++++ b/doc.sql
+@@ -1,2 +1,2 @@
+--- new
++-- step1
+ SELECT 1;
+--- a/doc.sql
++++ b/doc.sql
+@@ -1,2 +1,2 @@
+--- step1
++-- step2
+ SELECT 1;
+";
+        execute_patch(ws.path(), multi, &cfg, false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(ws.path().join("doc.sql")).unwrap(),
+            "-- step2\nSELECT 1;\n"
+        );
+
+        // plan 阶段即拦截软链备份，不修改同批其它文件
+        #[cfg(unix)]
+        {
+            let outside = tempfile::TempDir::new().unwrap();
+            let ext = outside.path().join("ext.txt");
+            std::fs::write(&ext, b"safe").unwrap();
+            std::fs::write(ws.path().join("first.txt"), "a\n").unwrap();
+            std::fs::write(ws.path().join("second.txt"), "b\n").unwrap();
+            let _ = std::fs::remove_file(ws.path().join("second.txt.bak"));
+            std::os::unix::fs::symlink(&ext, ws.path().join("second.txt.bak")).unwrap();
+            let batch = "\
+--- a/first.txt
++++ b/first.txt
+@@ -1,1 +1,1 @@
+-a
++changed
+--- a/second.txt
++++ b/second.txt
+@@ -1,1 +1,1 @@
+-b
++changed
+";
+            assert!(execute_patch(ws.path(), batch, &cfg, false).is_err());
+            assert_eq!(
+                std::fs::read_to_string(ws.path().join("first.txt")).unwrap(),
+                "a\n",
+                "软链备份拒绝必须在 plan 阶段触发，不得提前写入 first.txt"
+            );
         }
     }
 }

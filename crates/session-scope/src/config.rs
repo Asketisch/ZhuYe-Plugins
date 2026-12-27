@@ -83,10 +83,9 @@ impl ScopeConfig {
         ScopeMode::parse(&self.mode)
     }
 
-    pub fn extra_roots(&self, project: &ProjectScopePolicy) -> Vec<String> {
-        let mut out = split_csv(&self.allowed_extra_roots);
-        out.extend(project.allowed_extra_roots.iter().cloned());
-        out
+    pub fn extra_roots(&self, _project: &ProjectScopePolicy) -> Vec<String> {
+        // 修复原因/依据：项目级 .zhuye/scope.json 仅允许收紧边界，放宽目录白名单只从用户级配置加载。
+        split_csv(&self.allowed_extra_roots)
     }
 
     pub fn ro_globs(&self, project: &ProjectScopePolicy) -> Vec<String> {
@@ -103,10 +102,25 @@ impl ScopeConfig {
 
     pub fn load_project_policy(workspace: &Path) -> ProjectScopePolicy {
         let path = workspace.join(".zhuye").join("scope.json");
-        let Ok(raw) = std::fs::read_to_string(path) else {
+        let Ok(raw) = std::fs::read_to_string(&path) else {
             return ProjectScopePolicy::default();
         };
-        serde_json::from_str(&raw).unwrap_or_default()
+        let mut policy: ProjectScopePolicy = match serde_json::from_str(&raw) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("[session-scope] 忽略非法项目策略 {}: {e}", path.display());
+                return ProjectScopePolicy::default();
+            }
+        };
+        if !policy.allowed_extra_roots.is_empty() {
+            // 修复原因/依据：防止不可信仓库通过 .zhuye/scope.json 自行授权工作区外目录逃逸。
+            eprintln!(
+                "[session-scope] 警告：已忽略项目策略 {} 中的 allowed_extra_roots（仅用户级配置允许放宽目录白名单）",
+                path.display()
+            );
+            policy.allowed_extra_roots.clear();
+        }
+        policy
     }
 }
 

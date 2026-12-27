@@ -152,8 +152,7 @@ pub fn parse_markup<'a>(src: &'a str, top_level_text: bool) -> Markup<'a> {
                 .iter()
                 .find(|attr| attr.base_name().eq_ignore_ascii_case("alt"))
                 .and_then(|attr| attr.value)
-                .map(str::trim)
-                .unwrap_or("")
+                .map_or("", str::trim)
                 .to_string();
             markup.elements.push(Element {
                 name,

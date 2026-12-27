@@ -10,6 +10,35 @@ use super::client;
 /// 单对端 P2P HTTP 探测超时：适配 DERP(lax) 320ms RTT + 两次连续/复用请求余量。
 const PEER_PROBE_TIMEOUT: Duration = Duration::from_secs(6);
 
+/// 判断主机名或 IP 是否属于 Tailscale 网段（`100.64.0.0/10`、`fd7a:115c:a1e0::/48`）或 `*.ts.net`。
+pub fn is_tailscale_host(host: &str) -> bool {
+    let clean = host.trim().trim_matches(['[', ']']).trim_end_matches('.');
+    if clean.is_empty() {
+        return false;
+    }
+    if let Ok(ip) = clean.parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(v4) => (u32::from(v4) & 0xffc0_0000) == 0x6440_0000,
+            IpAddr::V6(v6) => {
+                if let Some(mapped) = v6.to_ipv4_mapped() {
+                    return (u32::from(mapped) & 0xffc0_0000) == 0x6440_0000;
+                }
+                let seg = v6.segments();
+                seg[0] == 0xfd7a && seg[1] == 0x115c && seg[2] == 0xa1e0
+            }
+        };
+    }
+    clean.to_ascii_lowercase().ends_with(".ts.net")
+}
+
+/// 判断给定 URL 的主机部分是否属于 Tailscale CGNAT/ULA/`*.ts.net`。
+pub fn is_tailscale_url(base_url: &str) -> bool {
+    url::Url::parse(base_url)
+        .ok()
+        .and_then(|u| u.host_str().map(is_tailscale_host))
+        .unwrap_or(false)
+}
+
 /// 标准化手动输入的地址或 URL 为 `http(s)://host:port`。
 pub fn normalize_manual_base_url(raw: &str, port_override: Option<u16>) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
@@ -35,6 +64,12 @@ pub fn normalize_manual_base_url(raw: &str, port_override: Option<u16>) -> Resul
     };
 
     let parsed = url::Url::parse(&with_scheme).map_err(|e| format!("无效的对端 URL: {e}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("对端 URL 仅支持 http/https 协议".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("对端 URL 禁止内嵌认证凭据".to_string());
+    }
     let host = parsed
         .host_str()
         .ok_or_else(|| "对端 URL 缺少主机名/IP".to_string())?;

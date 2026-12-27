@@ -203,10 +203,10 @@ pub fn scan_repo(root: &Path, cfg: &OpenWikiConfig) -> Result<RepoSnapshot, Stri
 
     resolve_module_deps(&mut modules);
     let cycles = detect_cycles(&modules);
-    let repo_name = root
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "repository".to_string());
+    let repo_name = root.file_name().map_or_else(
+        || "repository".to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
     let env_map = env_vars
         .into_iter()
         .map(|(k, v)| (k, v.into_iter().collect()))

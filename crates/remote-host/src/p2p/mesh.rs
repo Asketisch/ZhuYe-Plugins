@@ -245,12 +245,63 @@ pub async fn probe_manual_peer(
     raw_target: &str,
     port_override: Option<u16>,
 ) -> Result<DiscoveredTailscalePeer, String> {
+    probe_manual_peer_inner(state, p2p, raw_target, port_override, None, true, false).await
+}
+
+/// 供 MCP 工具调用的手动探测入口：校验目标属于 Tailscale CGNAT/ULA/`*.ts.net`，且绝不自动发送本机 `auth_token`。
+pub async fn probe_manual_peer_mcp(
+    state: &SidecarState,
+    p2p: &P2pManager,
+    raw_target: &str,
+    port_override: Option<u16>,
+    peer_token: Option<&str>,
+) -> Result<DiscoveredTailscalePeer, String> {
+    probe_manual_peer_inner(
+        state,
+        p2p,
+        raw_target,
+        port_override,
+        peer_token,
+        false,
+        true,
+    )
+    .await
+}
+
+async fn probe_manual_peer_inner(
+    state: &SidecarState,
+    p2p: &P2pManager,
+    raw_target: &str,
+    port_override: Option<u16>,
+    explicit_peer_token: Option<&str>,
+    allow_local_token_for_tailnet: bool,
+    require_tailscale_target: bool,
+) -> Result<DiscoveredTailscalePeer, String> {
     let base_url = normalize_manual_base_url(raw_target, port_override)?;
+    let is_ts = super::probe::is_tailscale_url(&base_url);
+    if require_tailscale_target && !is_ts {
+        return Err(
+            "安全限制：MCP tailscale_probe_peer 仅允许探测 Tailscale 网段（100.64.0.0/10、fd7a:115c:a1e0::/48）或 *.ts.net 地址"
+                .to_string(),
+        );
+    }
     let cfg = state.config();
+    // 修复原因/依据：严禁将本机 cfg.auth_token 自动发往任意目标地址或未经授权的 MCP 探测目标。
+    let effective_token: Option<String> = explicit_peer_token
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            if allow_local_token_for_tailnet && is_ts {
+                cfg.auth_token.clone()
+            } else {
+                None
+            }
+        });
     let (url_ok, ident, workspaces, ms) = probe_urls_sequence(
         std::slice::from_ref(&base_url),
         &base_url,
-        cfg.auth_token.as_deref(),
+        effective_token.as_deref(),
     )
     .await?;
 
@@ -292,7 +343,7 @@ pub async fn probe_manual_peer(
         latency_ms: Some(ms),
         manual: true,
     };
-    let ep = discovered.to_endpoint(cfg.auth_token);
+    let ep = discovered.to_endpoint(effective_token);
     p2p.register_endpoint(state, ep).await;
     Ok(discovered)
 }
@@ -312,23 +363,24 @@ pub async fn discover_mesh(
         cfg.port
     };
 
-    let same_user_peers: Vec<TailscalePeerDevice> = local_status
-        .peers
-        .iter()
-        .filter(|p| p.is_same_user)
-        .cloned()
-        .collect();
-
     let mut probed = futures_util::future::join_all(
-        same_user_peers
-            .into_iter()
+        local_status
+            .peers
+            .iter()
+            .filter(|p| p.is_same_user)
+            .cloned()
             .map(|p| probe_single_peer(p, port, cfg.auth_token.clone())),
     )
     .await;
 
     for peer in &probed {
         if peer.service_reachable {
-            let ep = peer.to_endpoint(cfg.auth_token.clone());
+            let tok = if super::probe::is_tailscale_url(&peer.base_url) {
+                cfg.auth_token.clone()
+            } else {
+                None
+            };
+            let ep = peer.to_endpoint(tok);
             p2p.register_endpoint(state, ep).await;
         }
     }

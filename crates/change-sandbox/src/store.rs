@@ -52,30 +52,16 @@ pub fn normalize_lexical(path: &Path) -> PathBuf {
 
 /// 工作区相对键（统一正斜杠）；工作区之外返回 `None`。
 ///
-/// 先按字面前缀判断；失败时两边都规范化再比。目标可能尚不存在，此时规范化它的父目录。
+/// 统一复用 `canonicalize_with_ancestor` 与 `strip_verbatim_prefix`，拦截指向工作区外的悬空软链与循环软链。
 pub fn relative_key(workspace: &Path, file: &Path) -> Option<String> {
     let key = |p: &Path| p.to_string_lossy().replace('\\', "/");
-    if let Ok(base) = workspace.canonicalize() {
-        let target = match file.canonicalize() {
-            Ok(t) => t,
-            Err(_) => {
-                let norm = normalize_lexical(file);
-                let mut cur = norm.as_path();
-                let mut tail = Vec::new();
-                while !cur.exists() {
-                    tail.push(cur.file_name()?.to_os_string());
-                    cur = cur.parent()?;
-                }
-                let mut resolved = cur.canonicalize().ok()?;
-                for part in tail.into_iter().rev() {
-                    resolved.push(part);
-                }
-                resolved
-            }
-        };
-        return target.strip_prefix(base).ok().map(key);
-    }
-    file.strip_prefix(workspace).ok().map(key)
+    let base = zhuye_plugin_mcp::strip_verbatim_prefix(
+        &zhuye_plugin_mcp::canonicalize_with_ancestor(workspace).ok()?,
+    );
+    let target = zhuye_plugin_mcp::strip_verbatim_prefix(
+        &zhuye_plugin_mcp::canonicalize_with_ancestor(file).ok()?,
+    );
+    target.strip_prefix(&base).ok().map(key)
 }
 
 /// 一个变更集的持久状态。
@@ -405,15 +391,13 @@ impl Store {
     /// 删除变更集的全部影子对象，返回释放的字节数。
     pub fn drop_objects(&self, id: &str) -> Result<u64, String> {
         let dir = self.dir(id)?.join("objects");
-        let freed: u64 = std::fs::read_dir(&dir)
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .filter_map(|e| e.metadata().ok())
-                    .map(|m| m.len())
-                    .sum()
-            })
-            .unwrap_or(0);
+        let freed: u64 = std::fs::read_dir(&dir).map_or(0, |entries| {
+            entries
+                .flatten()
+                .filter_map(|e| e.metadata().ok())
+                .map(|m| m.len())
+                .sum()
+        });
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}

@@ -15,6 +15,7 @@ serde_json         = { workspace = true }
 parking_lot        = { workspace = true }
 uuid               = { workspace = true }
 config       = { workspace = true }
+plugin-mcp   = { workspace = true }
 tempfile           = "3"
 
 [target.'cfg(unix)'.dependencies]

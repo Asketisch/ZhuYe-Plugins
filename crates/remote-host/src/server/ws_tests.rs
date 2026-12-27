@@ -281,10 +281,45 @@ async fn ws_reports_invalid_frames_and_broadcast_lag_explicitly() {
         "expected invalid_submission, got: {bad_reply:?}"
     );
 
-    // 突发注入超过 2048 容量的事件以制造 broadcast Lagged。
+    // 无关流突发 2300 条事件不得拖垮当前会话通道。
     for i in 0..2300 {
         hub.dispatch_session_event(
             99999,
+            Event {
+                id: format!("other-{i}"),
+                seq: i,
+                msg: EventMsg::Custom(zhuye_protocol::CustomEvent {
+                    kind: "test.burst".into(),
+                    payload: serde_json::json!({}),
+                }),
+            },
+        );
+    }
+    let active_sid = *hub.active_session_ids().first().expect("active session id");
+    hub.dispatch_session_event(
+        active_sid,
+        Event {
+            id: "keepalive-1".into(),
+            seq: 1,
+            msg: EventMsg::Custom(zhuye_protocol::CustomEvent {
+                kind: "test.ping".into(),
+                payload: serde_json::json!({}),
+            }),
+        },
+    );
+    let ok_ev = tokio::time::timeout(Duration::from_secs(3), ws.next())
+        .await
+        .expect("keepalive timeout")
+        .expect("ws item")
+        .expect("ok");
+    assert!(
+        ok_ev.to_text().unwrap().contains("keepalive-1"),
+        "expected isolated keepalive event, got: {ok_ev:?}"
+    );
+    // 向当前会话本身突发超过 512 容量的事件才应触发 stream_lagged。
+    for i in 0..700 {
+        hub.dispatch_session_event(
+            active_sid,
             Event {
                 id: format!("lag-{i}"),
                 seq: i,
@@ -311,7 +346,7 @@ async fn ws_reports_invalid_frames_and_broadcast_lag_explicitly() {
     );
     let _ = ws.close(None).await;
 
-    // PTY：非法控制帧与超过 2048 容量的广播溢出都必须回发 error 帧。
+    // PTY：非法控制帧报错；无关 PTY 突发不拖垮当前终端，自身超 512 帧才触发溢出。
     let mut pty_req = format!("ws://127.0.0.1:{port}/v1/ws/pty?workspace=/tmp")
         .into_client_request()
         .unwrap();
@@ -335,6 +370,26 @@ async fn ws_reports_invalid_frames_and_broadcast_lag_explicitly() {
     for _ in 0..2200 {
         hub.dispatch_pty_frame(
             "other-pty".into(),
+            r#"{"type":"output","data_b64":""}"#.into(),
+        );
+    }
+    let active_pty = hub.active_pty_ids().into_iter().next().expect("active pty");
+    hub.dispatch_pty_frame(
+        active_pty.clone(),
+        r#"{"type":"output","data_b64":"b2s="}"#.into(),
+    );
+    let pty_ok = tokio::time::timeout(Duration::from_secs(3), pty_ws.next())
+        .await
+        .expect("pty ok timeout")
+        .expect("frame")
+        .expect("ok");
+    assert!(
+        pty_ok.to_text().unwrap().contains("b2s="),
+        "expected isolated pty frame, got {pty_ok:?}"
+    );
+    for _ in 0..700 {
+        hub.dispatch_pty_frame(
+            active_pty.clone(),
             r#"{"type":"output","data_b64":""}"#.into(),
         );
     }

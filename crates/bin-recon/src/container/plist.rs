@@ -488,10 +488,7 @@ fn leaf_value(tag: &str, text: &str) -> Value {
             .map(|v| json!(v))
             .or_else(|_| t.parse::<u64>().map(|v| json!(v)))
             .unwrap_or_else(|_| json!(t)),
-        "real" => t
-            .parse::<f64>()
-            .map(|v| json!(v))
-            .unwrap_or_else(|_| json!(t)),
+        "real" => t.parse::<f64>().map_or_else(|_| json!(t), |v| json!(v)),
         "data" => json!(t.split_whitespace().collect::<String>()),
         _ => json!(text),
     }

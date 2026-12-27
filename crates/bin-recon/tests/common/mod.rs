@@ -81,8 +81,7 @@ impl StrTab {
         self.buf
             .windows(s.len() + 2)
             .position(|w| w[0] == 0 && w[w.len() - 1] == 0 && &w[1..w.len() - 1] == s.as_bytes())
-            .map(|p| p as u32 + 1)
-            .unwrap_or(u32::MAX)
+            .map_or(u32::MAX, |p| p as u32 + 1)
     }
 }
 

@@ -52,7 +52,9 @@ class WorkflowsTest(unittest.TestCase):
         self.assertIn("tests/e2e/check_coverage.py --strict", rel_raw)
         self.assertIn("tests/e2e/verify_archive.py", rel_raw)
         self.assertIn("verify_e2e_proof", rel_raw)
-        self.assertIn('if [ -n "${{ inputs.plugin }}" ]', rel_raw)
+        self.assertIn("INPUT_PLUGIN: ${{ inputs.plugin }}", rel_raw)
+        self.assertIn('if [ -n "$INPUT_PLUGIN" ]', rel_raw)
+        self.assertNotIn('if [ -n "${{ inputs.plugin }}" ]', rel_raw)
         self.assertNotIn('if [ "${{ github.event_name }}" = "push" ]; then\n            python3 scripts/resolve_release_matrix.py', rel_raw)
 
     def test_release_batch_groups_builds_caches_and_single_catalog_writer(self) -> None:

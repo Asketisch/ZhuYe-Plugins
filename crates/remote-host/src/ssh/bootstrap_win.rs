@@ -140,45 +140,37 @@ pub async fn stream_windows_zip_over_ssh(
         .map(AskpassGuard::new)
         .transpose()?
         .inspect(|g| g.apply_to(&mut cmd));
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let mut child = cmd.spawn().map_err(|e| spawn_error_message(&bin, e))?;
-    // 修复原因/依据：远端 PowerShell 启动即失败时 stdin 会先触发 BrokenPipe (os error 109)，
-    // 若此处直接返回会吞掉真实 stderr，故先记录写入错误并在释放 stdin 后继续等待输出。
-    let mut write_err: Option<String> = None;
-    if let Some(mut stdin) = child.stdin.take() {
-        let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
-        match tokio::time::timeout(remain, stdin.write_all(b64.as_bytes())).await {
-            Ok(Ok(())) => {
-                let _ = stdin.shutdown().await;
-            }
-            Ok(Err(e)) => {
-                write_err = Some(format!("推送 Windows 安装包失败: {e}"));
-            }
-            Err(_) => {
-                let _ = child.kill().await;
-                drop(guard);
-                return Err("Windows 远端推送安装超时".to_string());
-            }
-        }
-    }
-    let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
-    let out = tokio::time::timeout(remain, child.wait_with_output())
-        .await
-        .map_err(|_| "Windows 远端推送安装超时".to_string())?
-        .map_err(|e| format!("等待 Windows 远端安装失败: {e}"))?;
+    // 修复原因/依据：并发写入 stdin 与有界排空 stdout/stderr，既避免管道死锁，也保留远端提前退出时的 stderr。
+    let (write_err, status, stdout, stderr) = super::workspace_proxy::run_child_with_stdin_bounded(
+        &mut child,
+        Duration::from_secs(180),
+        256 * 1024,
+        256 * 1024,
+        "Windows 远端推送安装超时",
+        |mut stdin| async move {
+            stdin
+                .write_all(b64.as_bytes())
+                .await
+                .map_err(|e| format!("推送 Windows 安装包失败: {e}"))?;
+            let _ = stdin.shutdown().await;
+            Ok(())
+        },
+    )
+    .await?;
     drop(guard);
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(match (write_err, stderr.is_empty()) {
+    if !status.success() {
+        let stderr_s = String::from_utf8_lossy(&stderr).trim().to_string();
+        return Err(match (write_err, stderr_s.is_empty()) {
             (Some(we), true) => we,
-            (Some(we), false) => format!("{we}: {stderr}"),
-            (None, _) => format!("Windows SSH 推送安装失败: {stderr}"),
+            (Some(we), false) => format!("{we}: {stderr_s}"),
+            (None, _) => format!("Windows SSH 推送安装失败: {stderr_s}"),
         });
     }
     if let Some(we) = write_err {
         return Err(we);
     }
-    Ok(String::from_utf8_lossy(&out.stdout)
+    Ok(String::from_utf8_lossy(&stdout)
         .lines()
         .rev()
         .find(|l| !l.trim().is_empty())

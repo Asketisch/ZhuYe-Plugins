@@ -14,7 +14,7 @@
 //!
 //! wire 形态:line-delimited JSON-RPC 2.0 over stdio(MCP stdio 惯例)。
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::thread;
 
@@ -104,31 +104,48 @@ fn run_proxy(pipes: ProxyPipes) {
     // 句柄不 join:主循环收尾后进程直接退出,线程随进程终止(见函数尾注)。
     thread::spawn(move || {
         let stdin = io::stdin();
+        let mut reader = stdin.lock();
         let mut upstream_stdin = child_stdin;
-        for line in stdin.lock().lines() {
-            let line = match line {
-                Ok(l) => l,
-                Err(_) => break,
-            };
-            if writeln!(upstream_stdin, "{line}").is_err() {
-                break;
+        loop {
+            match zhuye_plugin_mcp::read_bounded_line(
+                &mut reader,
+                zhuye_plugin_mcp::MAX_STDIO_LINE_BYTES,
+            ) {
+                Ok(zhuye_plugin_mcp::LineRead::Line(line)) => {
+                    if writeln!(upstream_stdin, "{line}").is_err() {
+                        break;
+                    }
+                    upstream_stdin.flush().ok();
+                }
+                Ok(
+                    zhuye_plugin_mcp::LineRead::TooLong | zhuye_plugin_mcp::LineRead::InvalidUtf8,
+                ) => {
+                    eprintln!("[browser-server] 忽略异常宿主输入行");
+                }
+                Ok(zhuye_plugin_mcp::LineRead::Eof) | Err(_) => break,
             }
-            upstream_stdin.flush().ok();
         }
     });
     let mut stdout = io::stdout();
-    let reader = io::BufReader::new(child_stdout);
-    for line in reader.lines() {
-        let line = match line {
-            Ok(l) => l,
+    let mut reader = io::BufReader::new(child_stdout);
+    loop {
+        match zhuye_plugin_mcp::read_bounded_line(
+            &mut reader,
+            zhuye_plugin_mcp::MAX_STDIO_LINE_BYTES,
+        ) {
+            Ok(zhuye_plugin_mcp::LineRead::Line(line)) => {
+                if writeln!(stdout, "{line}").is_err() {
+                    // 宿主侧 stdout 断开:上游失去应答对象,直接收尾。
+                    break;
+                }
+                stdout.flush().ok();
+            }
+            Ok(zhuye_plugin_mcp::LineRead::TooLong | zhuye_plugin_mcp::LineRead::InvalidUtf8) => {
+                eprintln!("[browser-server] 忽略异常上游输出行");
+            }
             // 上游 stdout 关闭 = 进程退出(常规收尾)。
-            Err(_) => break,
-        };
-        if writeln!(stdout, "{line}").is_err() {
-            // 宿主侧 stdout 断开:上游失去应答对象,直接收尾。
-            break;
+            Ok(zhuye_plugin_mcp::LineRead::Eof) | Err(_) => break,
         }
-        stdout.flush().ok();
     }
     // 兜底回收:上游可能还活着(stdout 未关,如宿主 stdout 先断)。
     let _ = child.kill();
@@ -143,11 +160,35 @@ fn run_proxy(pipes: ProxyPipes) {
 fn run_degraded(reason: DegradeReason) {
     eprintln!("[browser-server] 降级态:{}", reason.message());
     let stdin = io::stdin();
+    let mut reader = stdin.lock();
     let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => break,
+    loop {
+        let line = match zhuye_plugin_mcp::read_bounded_line(
+            &mut reader,
+            zhuye_plugin_mcp::MAX_STDIO_LINE_BYTES,
+        ) {
+            Ok(zhuye_plugin_mcp::LineRead::Line(l)) => l,
+            Ok(zhuye_plugin_mcp::LineRead::TooLong) => {
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": {"code": -32600, "message": "request line too large"},
+                });
+                writeln!(stdout, "{err}").ok();
+                stdout.flush().ok();
+                continue;
+            }
+            Ok(zhuye_plugin_mcp::LineRead::InvalidUtf8) => {
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": {"code": -32700, "message": "invalid utf-8"},
+                });
+                writeln!(stdout, "{err}").ok();
+                stdout.flush().ok();
+                continue;
+            }
+            Ok(zhuye_plugin_mcp::LineRead::Eof) | Err(_) => break,
         };
         let trimmed = line.trim();
         if trimmed.is_empty() {

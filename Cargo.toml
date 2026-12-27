@@ -62,6 +62,9 @@ repository = "https://github.com/Asketisch/ZhuYe-Plugins"
 
 [workspace.lints.clippy]
 all = "deny"
+map_unwrap_or = "deny"
+needless_collect = "deny"
+redundant_clone = "deny"
 derivable_impls    = { level = "allow", priority = 10 }
 needless_lifetimes = { level = "allow", priority = 10 }
 collapsible_if     = { level = "allow", priority = 10 }

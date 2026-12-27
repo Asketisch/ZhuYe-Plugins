@@ -67,7 +67,7 @@ impl RemoteClient {
 
     /// 同步阻塞主循环（供 stdio binary 入口消费）。
     pub fn run_stdio(&self) -> Result<(), String> {
-        use std::io::{self, BufRead, Write};
+        use std::io::{self, Write};
 
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -75,11 +75,29 @@ impl RemoteClient {
             .map_err(|e| format!("初始化 Tokio 运行时失败: {e}"))?;
 
         let stdin = io::stdin();
+        let mut reader = stdin.lock();
         let mut stdout = io::stdout();
-        for line in stdin.lock().lines() {
-            let line = match line {
-                Ok(l) => l,
-                Err(_) => break,
+        loop {
+            let line = match zhuye_plugin_mcp::read_bounded_line(
+                &mut reader,
+                zhuye_plugin_mcp::MAX_STDIO_LINE_BYTES,
+            ) {
+                Ok(zhuye_plugin_mcp::LineRead::Line(l)) => l,
+                Ok(zhuye_plugin_mcp::LineRead::TooLong) => {
+                    let err = jsonrpc_error(&Value::Null, -32600, "request line too large");
+                    if writeln!(stdout, "{err}").is_err() || stdout.flush().is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                Ok(zhuye_plugin_mcp::LineRead::InvalidUtf8) => {
+                    let err = jsonrpc_error(&Value::Null, -32700, "invalid utf-8");
+                    if writeln!(stdout, "{err}").is_err() || stdout.flush().is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                Ok(zhuye_plugin_mcp::LineRead::Eof) | Err(_) => break,
             };
             let trimmed = line.trim();
             if trimmed.is_empty() {

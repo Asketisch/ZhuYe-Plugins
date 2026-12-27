@@ -5,14 +5,14 @@ pub mod config;
 use std::collections::BTreeMap;
 use std::fs::{OpenOptions, create_dir_all};
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde_json::{Value, json};
 use zhuye_plugin_mcp::{
-    atomic_write_bytes, err_text, expand_user_path, mutating_tool, ok_json, opt_str, opt_u64,
-    readonly_tool, req_str, zhuye_home_dir,
+    atomic_write_bytes, canonicalize_with_ancestor, err_text, expand_user_path, mutating_tool,
+    ok_json, opt_str, opt_u64, readonly_tool, req_str, strip_verbatim_prefix, zhuye_home_dir,
 };
 
 use crate::config::{ProjectScopePolicy, ScopeConfig, ScopeMode};
@@ -255,14 +255,32 @@ pub fn check_access(
 ) -> ScopeVerdict {
     let tool_low = tool.trim().to_ascii_lowercase();
     let is_write = WRITE_TOOLS.contains(&tool_low.as_str());
-    let ws_canon = canonicalize_best_effort(workspace);
+    let ws_canon = match canonicalize_best_effort(workspace) {
+        Ok(p) => p,
+        Err(err) => {
+            return ScopeVerdict {
+                allowed: false,
+                rule: "invalid-path".to_string(),
+                reason: format!("工作区路径规范化失败，拒绝放行: {err}"),
+            };
+        }
+    };
     let expanded = expand_user_path(raw_path.trim());
     let candidate = if expanded.is_absolute() {
         expanded
     } else {
         workspace.join(expanded)
     };
-    let target_canon = canonicalize_best_effort(&candidate);
+    let target_canon = match canonicalize_best_effort(&candidate) {
+        Ok(p) => p,
+        Err(err) => {
+            return ScopeVerdict {
+                allowed: false,
+                rule: "invalid-path".to_string(),
+                reason: format!("目标路径 `{raw_path}` 规范化失败，拒绝放行: {err}"),
+            };
+        }
+    };
 
     let rel_to_ws = target_canon
         .strip_prefix(&ws_canon)
@@ -321,10 +339,11 @@ pub fn check_access(
         };
     }
 
-    // 4. 额外白名单目录放行
+    // 4. 额外白名单目录放行（仅来自用户级配置，项目级 `.zhuye/scope.json` 不可放宽）
     for extra in cfg.extra_roots(project) {
-        let eroot = canonicalize_best_effort(&expand_user_path(&extra));
-        if target_canon.starts_with(&eroot) {
+        if let Ok(eroot) = canonicalize_best_effort(&expand_user_path(&extra))
+            && target_canon.starts_with(&eroot)
+        {
             return ScopeVerdict {
                 allowed: true,
                 rule: "extra-root".to_string(),
@@ -335,8 +354,9 @@ pub fn check_access(
 
     // 5. 只读访问 `$ZHUYE_HOME` 放行（配置可控）
     if !is_write && cfg.allow_read_zhuye_home {
-        let zhome = canonicalize_best_effort(&zhuye_home_dir());
-        if target_canon.starts_with(&zhome) {
+        if let Ok(zhome) = canonicalize_best_effort(&zhuye_home_dir())
+            && target_canon.starts_with(&zhome)
+        {
             return ScopeVerdict {
                 allowed: true,
                 rule: "zhuye-home-readonly".to_string(),
@@ -349,48 +369,15 @@ pub fn check_access(
         allowed: false,
         rule: "outside-workspace".to_string(),
         reason: format!(
-            "路径 `{raw_path}` 超出当前会话工作区 `{}`；如需跨目录操作请在 `.zhuye/scope.json` 的 `allowed_extra_roots` 中显式授权",
+            "路径 `{raw_path}` 超出当前会话工作区 `{}`；如需跨目录操作请仅在用户级插件配置（$ZHUYE_HOME）的 `allowed_extra_roots` 中显式授权",
             ws_canon.display()
         ),
     }
 }
 
-fn canonicalize_best_effort(path: &Path) -> PathBuf {
-    // 先做词法归一化消除 `..`/`.`，再向上寻找最近存在的祖先目录做真实路径规范化，
-    // 防止 macOS `/var -> /private/var` 等软链导致新建文件路径与工作区前缀失配。
-    let mut lex = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                lex.pop();
-            }
-            other => lex.push(other.as_os_str()),
-        }
-    }
-    if lex.exists()
-        && let Ok(c) = lex.canonicalize()
-    {
-        return c;
-    }
-    let mut tail: Vec<std::ffi::OsString> = Vec::new();
-    let mut cursor = lex.as_path();
-    while let Some(name) = cursor.file_name() {
-        tail.push(name.to_os_string());
-        let Some(parent) = cursor.parent() else {
-            break;
-        };
-        if parent.exists()
-            && let Ok(mut canon) = parent.canonicalize()
-        {
-            for part in tail.into_iter().rev() {
-                canon.push(part);
-            }
-            return canon;
-        }
-        cursor = parent;
-    }
-    lex
+fn canonicalize_best_effort(path: &Path) -> Result<PathBuf, String> {
+    // 复用 plugin_mcp 逐段 symlink_metadata 解析与 verbatim 前缀剥离，拦截悬空软链与循环软链逃逸。
+    Ok(strip_verbatim_prefix(&canonicalize_with_ancestor(path)?))
 }
 
 fn build_globset(patterns: &[String]) -> Result<GlobSet, String> {
@@ -552,5 +539,53 @@ mod tests {
         };
         let bad_glob_verdict = check_access(ws.path(), "src/main.rs", "read", &bad_glob_cfg, &proj);
         assert!(!bad_glob_verdict.allowed && bad_glob_verdict.rule == "invalid-glob");
+    }
+
+    #[test]
+    fn project_policy_cannot_add_extra_roots_and_dangling_symlink_is_blocked() {
+        let ws = TempDir::new().unwrap();
+        let outside = TempDir::new().unwrap();
+        std::fs::create_dir_all(ws.path().join(".zhuye")).unwrap();
+        std::fs::write(
+            ws.path().join(".zhuye/scope.json"),
+            serde_json::to_string(&json!({
+                "allowed_extra_roots": [outside.path().display().to_string()],
+                "deny_globs": ["*.secret"]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let cfg = ScopeConfig {
+            audit_log: false,
+            ..ScopeConfig::default()
+        };
+        let proj = ScopeConfig::load_project_policy(ws.path());
+        assert!(proj.allowed_extra_roots.is_empty());
+        assert_eq!(proj.deny_globs, vec!["*.secret"]);
+
+        // 即使直接构造含 allowed_extra_roots 的 ProjectScopePolicy 也不可放宽
+        let forged = ProjectScopePolicy {
+            allowed_extra_roots: vec![outside.path().display().to_string()],
+            read_only_globs: Vec::new(),
+            deny_globs: vec!["*.secret".to_string()],
+        };
+        let outside_file = outside.path().join("escape.txt");
+        let v = check_access(
+            ws.path(),
+            &outside_file.display().to_string(),
+            "write",
+            &cfg,
+            &forged,
+        );
+        assert!(!v.allowed && v.rule == "outside-workspace");
+        assert!(!check_access(ws.path(), "a.secret", "read", &cfg, &forged).allowed);
+
+        #[cfg(unix)]
+        {
+            let dangling = ws.path().join("dangling_out");
+            std::os::unix::fs::symlink(outside.path().join("missing.txt"), &dangling).unwrap();
+            let sv = check_access(ws.path(), "dangling_out", "write", &cfg, &proj);
+            assert!(!sv.allowed && sv.rule == "outside-workspace", "{sv:?}");
+        }
     }
 }

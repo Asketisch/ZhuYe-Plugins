@@ -29,7 +29,7 @@ impl RawIo for &[u8] {
 #[cfg(unix)]
 impl RawIo for std::fs::File {
     fn size(&self) -> u64 {
-        self.metadata().map(|m| m.len()).unwrap_or(0)
+        self.metadata().map_or(0, |m| m.len())
     }
 
     fn read_at(&self, off: u64, buf: &mut [u8]) -> io::Result<usize> {

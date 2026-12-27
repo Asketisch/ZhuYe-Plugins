@@ -54,9 +54,7 @@ pub fn compute_git_hotspots(root: &Path, days: u64, top_n: usize) -> Result<Valu
     let mut ranked: Vec<(usize, usize, String)> = churn
         .into_iter()
         .map(|(file, commits)| {
-            let lines = std::fs::read_to_string(root.join(&file))
-                .map(|s| s.lines().count())
-                .unwrap_or(0);
+            let lines = std::fs::read_to_string(root.join(&file)).map_or(0, |s| s.lines().count());
             let score = commits.saturating_mul(lines.max(1));
             (score, commits, format!("{file}\t{lines}"))
         })

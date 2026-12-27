@@ -109,8 +109,10 @@ pub async fn save_host_full(
             })
             .await?;
         true
-    } else {
+    } else if preserve_existing_secret {
         existing_has_pw
+    } else {
+        false
     };
 
     if preserve_existing_secret && let Some(prev) = existing {

@@ -8,7 +8,7 @@
 //!
 //! 通信协议：line-delimited JSON-RPC 2.0 over stdio（所有诊断日志写 `stderr`）。
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 
 use serde_json::{Value, json};
 use zhuye_code_search::config::{BootTarget, DegradeReason, resolve_boot_target_from_env};
@@ -59,11 +59,37 @@ fn main() {
 fn run_degraded(reason: DegradeReason) {
     eprintln!("[zhuye-code-search] 降级态: {}", reason.message());
     let stdin = io::stdin();
+    let mut reader = stdin.lock();
     let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => break,
+    loop {
+        let line = match zhuye_plugin_mcp::read_bounded_line(
+            &mut reader,
+            zhuye_plugin_mcp::MAX_STDIO_LINE_BYTES,
+        ) {
+            Ok(zhuye_plugin_mcp::LineRead::Line(l)) => l,
+            Ok(zhuye_plugin_mcp::LineRead::TooLong) => {
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": { "code": -32600, "message": "request line too large" }
+                });
+                if writeln!(stdout, "{err}").is_err() || stdout.flush().is_err() {
+                    break;
+                }
+                continue;
+            }
+            Ok(zhuye_plugin_mcp::LineRead::InvalidUtf8) => {
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": { "code": -32700, "message": "invalid utf-8" }
+                });
+                if writeln!(stdout, "{err}").is_err() || stdout.flush().is_err() {
+                    break;
+                }
+                continue;
+            }
+            Ok(zhuye_plugin_mcp::LineRead::Eof) | Err(_) => break,
         };
         let trimmed = line.trim();
         if trimmed.is_empty() {

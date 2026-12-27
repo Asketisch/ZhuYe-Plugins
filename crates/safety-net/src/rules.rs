@@ -160,8 +160,11 @@ static SQL_DESTRUCTIVE_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static PIPE_TO_SHELL_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(curl|wget)\b[^;\n]*\|\s*(sudo\s+)?(sh|bash|zsh|dash|python3?|node)\b")
-        .expect("pipe regex valid")
+    // 修复原因/依据：覆盖 /bin/sh、env sh、sudo -u root /usr/bin/bash 等包装形式，防止绕过管道执行拦截。
+    Regex::new(
+        r"(?i)\b(curl|wget)\b[^;\n]*\|\s*(?:(?:(?:[^\s|;&]*/)?(?:sudo|env|doas|command|exec)\b(?:\s+-[^\s|;&]+(?:\s+[^\s|;&-]+)?)?|[A-Za-z_]\w*=[^\s|;&]+)\s+){0,6}(?:[^\s|;&]*/)?(?:sh|bash|zsh|dash|ksh|ash|python3?|node|perl|ruby)\b",
+    )
+    .expect("pipe regex valid")
 });
 
 const READ_PROGRAMS: &[&str] = &[
@@ -215,11 +218,10 @@ pub fn evaluate_shell_command(
     if mode == SafetyMode::Off || raw_cmd.trim().is_empty() {
         return Vec::new();
     }
+    // 修复原因/依据：项目级 .zhuye/safety-net.json 仅允许收紧规则，命令白名单仅接受用户级配置。
     let allows = cfg.parsed_allows();
-    let allow_pats: Vec<&str> = project
-        .allow_command_substrings
+    let allow_pats: Vec<&str> = allows
         .iter()
-        .chain(allows.iter())
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .collect();
@@ -268,9 +270,8 @@ pub fn evaluate_shell_command(
         if pat.is_empty() {
             continue;
         }
-        let matched = Regex::new(&pat)
-            .map(|re| re.is_match(raw_cmd))
-            .unwrap_or_else(|_| raw_cmd.contains(&pat));
+        let matched =
+            Regex::new(&pat).map_or_else(|_| raw_cmd.contains(&pat), |re| re.is_match(raw_cmd));
         if matched {
             push_hit(
                 &mut hits,
@@ -647,12 +648,8 @@ fn eval_git(
                 let name = a.rsplit(':').next().unwrap_or(a.as_str());
                 PROTECTED_BRANCHES.contains(&name) || name.starts_with("release/")
             });
-            let explicit_non_flag: Vec<&str> = rest
-                .iter()
-                .map(String::as_str)
-                .filter(|a| !a.starts_with('-'))
-                .collect();
-            let has_explicit_feature_branch = explicit_non_flag.len() >= 2 && !targets_protected;
+            let explicit_non_flag_count = rest.iter().filter(|a| !a.starts_with('-')).count();
+            let has_explicit_feature_branch = explicit_non_flag_count >= 2 && !targets_protected;
             if has_force && !has_lease {
                 if cfg.allow_force_push_feature_branch && has_explicit_feature_branch {
                     return;
@@ -801,28 +798,46 @@ fn eval_find(
     project: &ProjectPolicy,
     hits: &mut Vec<RuleHit>,
 ) {
-    let has_delete = args.iter().any(|a| a == "-delete");
-    if !has_delete {
+    let Some(delete_idx) = args.iter().position(|a| a == "-delete") else {
         return;
+    };
+    let mut i = 0usize;
+    while i < delete_idx {
+        match args[i].as_str() {
+            "-H" | "-L" | "-P" | "-E" | "-X" | "-d" | "-s" | "-x" => i += 1,
+            "-D" => i += 2,
+            s if s.starts_with("-O") => i += 1,
+            _ => break,
+        }
     }
-    let first_root = args
-        .first()
-        .map(String::as_str)
-        .filter(|s| !s.starts_with('-'))
-        .unwrap_or(".");
-    if is_critical_delete_target(first_root) {
-        push_hit(
-            hits,
-            "fs.find-delete-root",
-            "fs",
-            "critical",
-            action_for_mode(mode, "deny"),
-            &format!("检测到在 `{first_root}` 执行 `find -delete`"),
-            "先去掉 `-delete` 检查匹配清单，并将起点限定在具体子目录",
-            preview(raw),
-            cfg,
-            project,
-        );
+    let mut roots: Vec<&str> = Vec::new();
+    for a in &args[i.min(delete_idx)..delete_idx] {
+        // 修复原因/依据：find 允许同时指定多个起点路径，仅检查首个参数会被 `find /tmp / -delete` 绕过；
+        // 在首个表达式谓词（`-...`、`!`、`(`、`,`）处停止，避免把 `-name "*"` 的参数误判为根路径。
+        if a.starts_with('-') || a == "!" || a == "(" || a == "," {
+            break;
+        }
+        roots.push(a.as_str());
+    }
+    if roots.is_empty() {
+        roots.push(".");
+    }
+    for root in roots {
+        if is_critical_delete_target(root) {
+            push_hit(
+                hits,
+                "fs.find-delete-root",
+                "fs",
+                "critical",
+                action_for_mode(mode, "deny"),
+                &format!("检测到在 `{root}` 执行 `find -delete`"),
+                "先去掉 `-delete` 检查匹配清单，并将起点限定在具体子目录",
+                preview(raw),
+                cfg,
+                project,
+            );
+            break;
+        }
     }
 }
 
@@ -838,40 +853,51 @@ fn has_short_flag(args: &[String], flag: char) -> bool {
     false
 }
 
-/// 判断目标路径是否为系统根、主目录、通配全量或 `.git` 目录。
+/// 判断目标路径是否为系统根、主目录、通配全量、敏感系统目录或 `.git` 目录（大小写不敏感）。
 pub fn is_critical_delete_target(raw: &str) -> bool {
-    let trimmed = raw.trim().trim_end_matches(['/', '\\']);
-    if raw.trim() == "/" || raw.trim() == "\\" {
+    let raw_trimmed = raw.trim();
+    if raw_trimmed == "/" || raw_trimmed == "\\" {
         return true;
     }
+    // 修复原因/依据：归一化分隔符与大小写，避免 `c:\windows`、`~/.ssh`、`/etc/passwd` 等变体绕过拦截。
+    let norm = raw_trimmed
+        .trim_end_matches(['/', '\\'])
+        .replace('\\', "/")
+        .to_ascii_lowercase();
     matches!(
-        trimmed,
+        norm.as_str(),
         "" | "/"
             | "/*"
             | "."
             | ".."
             | "*"
             | "~"
-            | "$HOME"
-            | "${HOME}"
-            | "$HOME/*"
+            | "$home"
+            | "${home}"
+            | "$home/*"
             | "/etc"
+            | "/etc/passwd"
+            | "/etc/shadow"
+            | "/etc/sudoers"
             | "/usr"
             | "/bin"
             | "/sbin"
             | "/var"
             | "/opt"
-            | "/System"
-            | "/Library"
-            | "/Users"
+            | "/system"
+            | "/library"
+            | "/users"
             | "/home"
             | "/root"
-            | "C:"
-            | "C:\\Windows"
+            | "~/.ssh"
+            | "$home/.ssh"
+            | "${home}/.ssh"
+            | "c:"
+            | "c:/windows"
             | ".git"
-    ) || trimmed.ends_with("/.git")
-        || trimmed.ends_with("\\.git")
-        || trimmed == "~/*"
+    ) || norm.ends_with("/.git")
+        || norm.ends_with("/.ssh")
+        || norm == "~/*"
 }
 
 fn is_ephemeral_build_dir(raw: &str) -> bool {
@@ -887,6 +913,7 @@ fn is_ephemeral_build_dir(raw: &str) -> bool {
 /// 判断路径是否指向敏感凭据/私钥文件（排除 `.env.example` / `.env.sample` / `.env.template`）。
 pub fn is_sensitive_secret_path(raw: &str) -> bool {
     let norm = raw.trim().replace('\\', "/").to_ascii_lowercase();
+    let norm_prefixed = format!("/{}", norm.trim_start_matches("./").trim_start_matches('/'));
     let base = norm.rsplit('/').next().unwrap_or(&norm);
 
     // 放行安全模板文件
@@ -931,17 +958,20 @@ pub fn is_sensitive_secret_path(raw: &str) -> bool {
             return true;
         }
     }
-    if norm.contains("/.ssh/")
+    // 修复原因/依据：通过前置 `/` 兼容相对路径（如 `.ssh/id_rsa`、`.aws/credentials`、`.kube/config`、`.docker/config.json`）。
+    if norm_prefixed.contains("/.ssh/")
         && !base.ends_with(".pub")
         && base != "known_hosts"
         && base != "config"
     {
         return true;
     }
-    if norm.contains("/.aws/credentials")
-        || norm.contains("/.kube/config")
-        || norm.contains("/.docker/config.json")
-        || norm.contains("/.config/gcloud/")
+    if norm_prefixed == "/etc/passwd"
+        || norm_prefixed == "/etc/shadow"
+        || norm_prefixed.contains("/.aws/credentials")
+        || norm_prefixed.contains("/.kube/config")
+        || norm_prefixed.contains("/.docker/config.json")
+        || norm_prefixed.contains("/.config/gcloud/")
     {
         return true;
     }
@@ -956,9 +986,10 @@ fn action_for_mode(mode: SafetyMode, default_action: &'static str) -> &'static s
     }
 }
 
-fn is_rule_disabled(rule_id: &str, cfg: &SafetyNetConfig, project: &ProjectPolicy) -> bool {
+fn is_rule_disabled(rule_id: &str, cfg: &SafetyNetConfig, _project: &ProjectPolicy) -> bool {
+    // 修复原因/依据：项目级 .zhuye/safety-net.json 仅允许收紧，禁止关闭任何内置或自定义安全规则。
     let allows = cfg.parsed_allows();
-    project.disabled_rules.iter().any(|r| r == rule_id) || allows.iter().any(|r| r == rule_id)
+    allows.iter().any(|r| r == rule_id)
 }
 
 #[allow(clippy::too_many_arguments)]

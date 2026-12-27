@@ -330,12 +330,10 @@ mod tests {
                 "XDG_CONFIG_HOME",
                 "XDG_CACHE_HOME",
             ] {
-                let val = cmd
-                    .env
-                    .iter()
-                    .find(|(k, _)| k == key)
-                    .map(|(_, v)| v.as_str())
-                    .unwrap_or_else(|| panic!("gh call missing {key}: {:?}", cmd.env));
+                let val = cmd.env.iter().find(|(k, _)| k == key).map_or_else(
+                    || panic!("gh call missing {key}: {:?}", cmd.env),
+                    |(_, v)| v.as_str(),
+                );
                 assert!(
                     PathBuf::from(val).is_absolute() && !PathBuf::from(val).starts_with(dir.path()),
                     "{key}={val} must be absolute and outside cwd"

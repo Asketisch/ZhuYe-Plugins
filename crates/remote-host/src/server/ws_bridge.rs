@@ -12,42 +12,11 @@ use tokio_tungstenite::tungstenite::Message;
 use zhuye_protocol::{Event, Op, Submission};
 use zhuye_remote_ipc::{HostReverseReq, HostReverseResp};
 
+pub use super::ws_hub::WsRelayHub;
 use crate::p2p::pty_client::WsPtyFrame;
 use crate::runtime_state::SidecarState;
 
 static NEXT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
-
-/// 托管会话事件与终端输出广播中心。
-#[derive(Clone)]
-pub struct WsRelayHub {
-    session_events_tx: broadcast::Sender<(u64, Event)>,
-    pty_frames_tx: broadcast::Sender<(String, String)>,
-}
-
-impl Default for WsRelayHub {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl WsRelayHub {
-    pub fn new() -> Self {
-        let (session_events_tx, _) = broadcast::channel(2048);
-        let (pty_frames_tx, _) = broadcast::channel(2048);
-        Self {
-            session_events_tx,
-            pty_frames_tx,
-        }
-    }
-
-    pub fn dispatch_session_event(&self, stream_id: u64, event: Event) {
-        let _ = self.session_events_tx.send((stream_id, event));
-    }
-
-    pub fn dispatch_pty_frame(&self, id: String, frame_json: String) {
-        let _ = self.pty_frames_tx.send((id, frame_json));
-    }
-}
 
 /// 当 `allow_remote_write = false` 时仅放行只读查询类 `Op`（白名单，防漏网写操作）。
 pub fn is_readonly_op(op: &Op) -> bool {
@@ -107,7 +76,7 @@ pub async fn handle_ws_session(
     }
 
     let stream_id = NEXT_STREAM_ID.fetch_add(1, Ordering::Relaxed);
-    let mut rx = hub.session_events_tx.subscribe();
+    let (mut rx, _sub_guard) = hub.subscribe_session(stream_id);
 
     let (plugins_ev, session_ev) = match state
         .call_host(HostReverseReq::HostedSessionOpen {
@@ -152,12 +121,28 @@ pub async fn handle_ws_session(
     loop {
         tokio::select! {
             recv = rx.recv() => match recv {
-                Ok((id, ev)) if id == stream_id => {
+                Ok(ev) => {
+                    // 修复原因/依据：即使客户端只收不发，撤回 share_workspaces 后也应立即断开存量流。
+                    if !state.config().share_workspaces {
+                        let _ = send_ws_json(
+                            &mut ws,
+                            &Event {
+                                id: zhuye_protocol::EVENT_ID_NONE.to_string(),
+                                seq: 0,
+                                msg: zhuye_protocol::EventMsg::Error(zhuye_protocol::ErrorEvent {
+                                    code: "workspace_sharing_disabled".into(),
+                                    message: "当前桌面端已关闭工作区共享".into(),
+                                    details: None,
+                                }),
+                            },
+                        )
+                        .await;
+                        break;
+                    }
                     if !send_ws_json(&mut ws, &ev).await {
                         break;
                     }
                 }
-                Ok(_) => {}
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(
                         target: "zhuye_remote_host",
@@ -207,8 +192,21 @@ pub async fn handle_ws_session(
                             continue;
                         }
                     };
-                    // 实时读取最新配置：Desktop 关闭允许写入后立即对已建连会话生效。
+                    // 实时读取最新配置：Desktop 关闭共享或允许写入后立即对已建连会话生效。
                     let live_cfg = state.config();
+                    if !live_cfg.share_workspaces {
+                        let ev = Event {
+                            id: sub.id,
+                            seq: 0,
+                            msg: zhuye_protocol::EventMsg::Error(zhuye_protocol::ErrorEvent {
+                                code: "workspace_sharing_disabled".into(),
+                                message: "当前桌面端已关闭工作区共享".into(),
+                                details: None,
+                            }),
+                        };
+                        let _ = send_ws_json(&mut ws, &ev).await;
+                        break;
+                    }
                     if !live_cfg.allow_remote_write && !is_readonly_op(&sub.op) {
                         let ev = Event {
                             id: sub.id,
@@ -287,7 +285,7 @@ pub async fn handle_ws_pty(
         .unwrap_or(24)
         .clamp(4, 200);
     let pty_id = format!("ts-pty-{}", NEXT_STREAM_ID.fetch_add(1, Ordering::Relaxed));
-    let mut rx = hub.pty_frames_tx.subscribe();
+    let (mut rx, _sub_guard) = hub.subscribe_pty(&pty_id);
 
     if let Err(err) = state
         .call_host(HostReverseReq::LocalPtyStart {
@@ -306,7 +304,18 @@ pub async fn handle_ws_pty(
     loop {
         tokio::select! {
             recv = rx.recv() => match recv {
-                Ok((id, frame_json)) if id == pty_id => {
+                Ok(frame_json) => {
+                    let live_cfg = state.config();
+                    if !live_cfg.share_workspaces || !live_cfg.allow_remote_write {
+                        let _ = send_ws_json(
+                            &mut ws,
+                            &WsPtyFrame::Error {
+                                msg: "remote PTY disabled by host".into(),
+                            },
+                        )
+                        .await;
+                        break;
+                    }
                     if ws.send(Message::Text(frame_json.clone().into())).await.is_err() {
                         break;
                     }
@@ -316,7 +325,6 @@ pub async fn handle_ws_pty(
                         break;
                     }
                 }
-                Ok(_) => {}
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(
                         target: "zhuye_remote_host",
@@ -336,11 +344,12 @@ pub async fn handle_ws_pty(
             },
             inbound = ws.next() => match inbound {
                 Some(Ok(Message::Text(txt))) => {
-                    if !state.config().allow_remote_write {
+                    let live_cfg = state.config();
+                    if !live_cfg.share_workspaces || !live_cfg.allow_remote_write {
                         let _ = send_ws_json(
                             &mut ws,
                             &WsPtyFrame::Error {
-                                msg: "remote PTY write disabled by host".into(),
+                                msg: "remote PTY disabled by host".into(),
                             },
                         )
                         .await;
@@ -361,6 +370,18 @@ pub async fn handle_ws_pty(
                     };
                     match frame {
                         WsPtyFrame::Input { data_b64 } => {
+                            // 修复原因/依据：限制单帧 PTY 输入体积（64 KiB Base64），防止超大帧超过 16 MiB IPC 上限。
+                            const MAX_PTY_INPUT_B64: usize = 64 * 1024;
+                            if data_b64.len() > MAX_PTY_INPUT_B64 {
+                                let _ = send_ws_json(
+                                    &mut ws,
+                                    &WsPtyFrame::Error {
+                                        msg: "单次终端输入超过 64 KiB 上限".into(),
+                                    },
+                                )
+                                .await;
+                                continue;
+                            }
                             let _ = state
                                 .call_host(HostReverseReq::LocalPtyWrite {
                                     id: pty_id.clone(),

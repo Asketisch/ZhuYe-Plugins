@@ -69,32 +69,41 @@ jobs:
         run: python3 tests/e2e/check_coverage.py --strict
       - id: meta
         name: Resolve target plugin metadata & matrix
+        env:
+          INPUT_PLUGIN: ${{ inputs.plugin }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           # 修复原因/依据:当被上游通过 workflow_call 调用时,
           # github.event_name 继承上游事件且 ref_name 可能不是插件 tag,原先只看 event_name 会误走
-          # `--tag <ref>` 报错失败。优先按 inputs.plugin 解析,仅在无 input 时按 tag 解析。
-          if [ -n "${{ inputs.plugin }}" ]; then
-            python3 scripts/resolve_release_matrix.py --plugin "${{ inputs.plugin }}" --github-output "$GITHUB_OUTPUT"
+          # `--tag <ref>` 报错失败。优先按 inputs.plugin 解析,仅在无 input 时按 tag 解析;
+          # 全部外部表达式经 env 注入防脚本注入。
+          if [ -n "$INPUT_PLUGIN" ]; then
+            python3 scripts/resolve_release_matrix.py --plugin "$INPUT_PLUGIN" --github-output "$GITHUB_OUTPUT"
           else
-            python3 scripts/resolve_release_matrix.py --tag "${{ github.ref_name }}" --github-output "$GITHUB_OUTPUT"
+            python3 scripts/resolve_release_matrix.py --tag "$REF_NAME" --github-output "$GITHUB_OUTPUT"
           fi
       - id: mode
         name: Decide publish mode
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           # 修复原因/依据:同理,workflow_call 下 event_name 可能为 "push",不能以此覆盖 inputs.publish。
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ "${{ inputs.dry_run }}" != "true" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$INPUT_DRY_RUN" != "true" ]; then
               echo "should_publish=true" >> "$GITHUB_OUTPUT"
             else
               echo "should_publish=false" >> "$GITHUB_OUTPUT"
             fi
-          elif [ -n "${{ inputs.publish }}" ]; then
-            if [ "${{ inputs.publish }}" = "true" ]; then
+          elif [ -n "$INPUT_PUBLISH" ]; then
+            if [ "$INPUT_PUBLISH" = "true" ]; then
               echo "should_publish=true" >> "$GITHUB_OUTPUT"
             else
               echo "should_publish=false" >> "$GITHUB_OUTPUT"
             fi
-          elif [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref_type }}" = "tag" ]; then
+          elif [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
             echo "should_publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
@@ -122,7 +131,7 @@ jobs:
           key: release-${{ matrix.os }}-${{ matrix.target }}
           cache-all-crates: false
       - name: Prune stale release caches
-        if: matrix.target != 'any'
+        if: matrix.target != 'any' && github.ref == 'refs/heads/main'
         continue-on-error: true
         shell: bash
         env:
@@ -130,7 +139,7 @@ jobs:
           CACHE_PREFIX: "v0-rust-release-${{ matrix.os }}-${{ matrix.target }}-build-"
         run: |
           set -euo pipefail
-          ids="$(gh cache list -R "$GITHUB_REPOSITORY" --key "$CACHE_PREFIX" --limit 50 \
+          ids="$(gh cache list -R "$GITHUB_REPOSITORY" --ref refs/heads/main --key "$CACHE_PREFIX" --limit 50 \
             --json id,key,createdAt --jq '[.[] | select(.key | startswith(env.CACHE_PREFIX))] | sort_by(.createdAt) | reverse | .[1:] | .[].id')"
           for id in $ids; do
             gh cache delete -R "$GITHUB_REPOSITORY" "$id" || true
@@ -149,29 +158,37 @@ jobs:
       - name: Setup cmake/clang (memory-distill)
         if: needs.resolve.outputs.plugin == 'memory-distill'
         shell: bash
+        env:
+          RUNNER_OS_VAL: ${{ runner.os }}
         run: |
-          if [[ "${{ runner.os }}" == "Linux" ]]; then
+          if [[ "$RUNNER_OS_VAL" == "Linux" ]]; then
             sudo apt-get update
             sudo apt-get install -y cmake build-essential clang libclang-dev
           fi
       - name: Build & package plugin archive
         shell: bash
+        env:
+          PLUGIN: ${{ needs.resolve.outputs.plugin }}
+          TARGET: ${{ matrix.target }}
+          EXTRA: ${{ matrix.extra_args }}
+          MATRIX_CROSS: ${{ matrix.cross }}
         run: |
           set -euo pipefail
-          PLUGIN="${{ needs.resolve.outputs.plugin }}"
-          TARGET="${{ matrix.target }}"
-          EXTRA="${{ matrix.extra_args }}"
           if [ "$TARGET" = "any" ]; then
             # 修复原因/依据:any 腿此前缺 --locked,依赖解析不受 Cargo.lock 约束,
             # 与其余平台腿的复现性口径不一致。
             ./scripts/build_plugin.sh --plugin "$PLUGIN" --locked --package --out-dir release-assets
           else
-            ./scripts/build_plugin.sh --plugin "$PLUGIN" --target "$TARGET" --locked --package --out-dir release-assets ${EXTRA}
+            EXTRA_ARR=()
+            if [ -n "$EXTRA" ]; then
+              read -r -a EXTRA_ARR <<< "$EXTRA"
+            fi
+            ./scripts/build_plugin.sh --plugin "$PLUGIN" --target "$TARGET" --locked --package --out-dir release-assets "${EXTRA_ARR[@]}"
           fi
           rm -f release-assets/SHA256SUMS.txt
           ARCHIVE_PATH="$(find release-assets -maxdepth 1 -name 'zhuye-plugin-*.tar.gz' | head -n 1)"
           VERIFY_FLAGS=(--strict)
-          if [ "${{ matrix.cross }}" = "true" ]; then
+          if [ "$MATRIX_CROSS" = "true" ]; then
             VERIFY_FLAGS+=(--layout-only)
           fi
           python3 tests/e2e/verify_archive.py \
@@ -203,27 +220,34 @@ jobs:
           path: release-assets
           merge-multiple: true
       - name: Verify archive E2E proof & strip proof files before upload
+        env:
+          PLUGIN_DIR: ${{ needs.resolve.outputs.plugin }}
+          PLUGIN_VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           python3 - <<'PY'
+          import os
           from pathlib import Path
           import sys
           sys.path.insert(0, "scripts")
           from publish_batch_releases import verify_e2e_proof
           proof = verify_e2e_proof(
               batch_assets_dir=Path("release-assets"),
-              plugin_dir="${{ needs.resolve.outputs.plugin }}",
-              version="${{ needs.resolve.outputs.version }}",
+              plugin_dir=os.environ["PLUGIN_DIR"],
+              version=os.environ["PLUGIN_VERSION"],
           )
           print(f"Verified E2E proof: {proof}")
           for pf in Path("release-assets").glob("e2e-result-*.json"):
               pf.unlink()
           PY
       - name: Merge & verify SHA256SUMS.txt
+        env:
+          PLUGIN_DIR: ${{ needs.resolve.outputs.plugin }}
+          PLUGIN_VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           python3 scripts/merge_release_checksums.py \
             --assets-dir release-assets \
-            --plugin "${{ needs.resolve.outputs.plugin }}" \
-            --version "${{ needs.resolve.outputs.version }}"
+            --plugin "$PLUGIN_DIR" \
+            --version "$PLUGIN_VERSION"
           cat release-assets/SHA256SUMS.txt
       - name: Create per-plugin Release (${{ needs.resolve.outputs.tag }})
         if: needs.resolve.outputs.should_publish == 'true'

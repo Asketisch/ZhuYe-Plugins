@@ -177,7 +177,7 @@ pub fn dispatch_tool(name: &str, args: &Value, cfg: &RepoPackConfig) -> Value {
                 }));
             }
 
-            let selected = chunks.get(page - 1).map(Vec::as_slice).unwrap_or(&[]);
+            let selected = chunks.get(page - 1).map_or(&[][..], Vec::as_slice);
             let body = render_bundle(&repo, selected, &fmt);
             let header = format!(
                 "<!-- repo-pack: format={fmt} page={page}/{total_pages} files_in_page={}/{} -->\n",

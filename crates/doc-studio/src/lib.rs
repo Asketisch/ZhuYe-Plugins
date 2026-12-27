@@ -229,11 +229,7 @@ fn handle_xlsx_create(args: &Value, cfg: &DocConfig) -> Result<Value, String> {
             .and_then(Value::as_array)
             .map(|a| {
                 a.iter()
-                    .map(|v| {
-                        v.as_str()
-                            .map(str::to_string)
-                            .unwrap_or_else(|| v.to_string())
-                    })
+                    .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))
                     .collect()
             })
             .unwrap_or_default();

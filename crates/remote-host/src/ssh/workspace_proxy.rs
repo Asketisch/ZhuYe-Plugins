@@ -23,6 +23,38 @@ pub struct RemoteCmdOutput {
     pub success: bool,
 }
 
+/// 并发写入 stdin 并在超时与字节上限内排空 stdout/stderr，避免管道写满死锁或输出 OOM。
+pub(crate) async fn run_child_with_stdin_bounded<F, Fut>(
+    child: &mut tokio::process::Child,
+    timeout: Duration,
+    max_stdout: usize,
+    max_stderr: usize,
+    timeout_msg: &str,
+    write_stdin: F,
+) -> Result<(Option<String>, std::process::ExitStatus, Vec<u8>, Vec<u8>), String>
+where
+    F: FnOnce(tokio::process::ChildStdin) -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
+    let stdin_pipe = child.stdin.take();
+    let write_fut = async move {
+        if let Some(stdin) = stdin_pipe {
+            tokio::time::timeout(timeout, write_stdin(stdin))
+                .await
+                .unwrap_or_else(|_| Err(timeout_msg.to_string()))
+                .err()
+        } else {
+            None
+        }
+    };
+    let (write_err, run_res) = tokio::join!(
+        write_fut,
+        run_child_bounded(child, timeout, max_stdout, max_stderr, timeout_msg),
+    );
+    let (status, stdout, stderr) = run_res?;
+    Ok((write_err, status, stdout, stderr))
+}
+
 /// 在远程主机执行一次性工作区/Git 脚本。
 pub async fn run_remote_ws_cmd(
     host: &RemoteHost,
@@ -42,28 +74,32 @@ pub async fn run_remote_ws_cmd(
     if stdin_bytes.is_none() {
         cmd.stdin(Stdio::null());
     }
-    let deadline = tokio::time::Instant::now() + timeout;
     let mut child = cmd.spawn().map_err(|e| spawn_error_message(&bin, e))?;
-    if let Some(bytes) = stdin_bytes
-        && let Some(mut stdin) = child.stdin.take()
-    {
-        let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
-        tokio::time::timeout(remain, stdin.write_all(bytes))
-            .await
-            .map_err(|_| "写入远端标准输入超时".to_string())?
-            .map_err(|e| format!("写入远端标准输入失败: {e}"))?;
-        let _ = stdin.shutdown().await;
-    }
-    let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
-    let (status, stdout, stderr) = run_child_bounded(
+    let (write_err, status, stdout, stderr) = run_child_with_stdin_bounded(
         &mut child,
-        remain,
+        timeout,
         MAX_REMOTE_CMD_STDOUT,
         MAX_REMOTE_CMD_STDERR,
         "远端工作区命令执行超时",
+        |mut stdin| async move {
+            if let Some(bytes) = stdin_bytes {
+                stdin
+                    .write_all(bytes)
+                    .await
+                    .map_err(|e| format!("写入远端标准输入失败: {e}"))?;
+                let _ = stdin.shutdown().await;
+            }
+            Ok(())
+        },
     )
     .await?;
     drop(guard);
+    if !status.success()
+        && stderr.is_empty()
+        && let Some(we) = write_err
+    {
+        return Err(we);
+    }
     Ok(RemoteCmdOutput {
         code: status.code(),
         success: status.success(),

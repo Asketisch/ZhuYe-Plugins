@@ -165,3 +165,87 @@ fn ws_clients_send_bearer_header_instead_of_query_token() {
         Some("Bearer WS-HEADER-TOK")
     );
 }
+
+#[tokio::test]
+async fn mcp_probe_rejects_non_tailscale_and_manual_probe_never_leaks_local_token() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().unwrap().port();
+    let seen_auth = std::sync::Arc::new(tokio::sync::Mutex::new(Option::<String>::None));
+    let seen_auth_c = seen_auth.clone();
+    tokio::spawn(async move {
+        if let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = [0u8; 2048];
+            let n = stream.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            for line in req.lines() {
+                if line.to_ascii_lowercase().starts_with("authorization:") {
+                    *seen_auth_c.lock().await = Some(line.to_string());
+                }
+            }
+            let body = serde_json::json!({
+                "node_id": "n1",
+                "dns_name": "demo.ts.net",
+                "host_name": "demo",
+                "tailscale_ips": [],
+                "user_id": 1,
+                "login_name": "u",
+                "display_name": "u",
+                "profile_pic_url": null,
+                "os": "linux",
+                "desktop_version": "0.1.0",
+                "submodule_version": "0.1.0",
+                "share_workspaces": false,
+                "allow_remote_write": false,
+                "server_port": port
+            })
+            .to_string();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let state = SidecarState::new();
+    state.configure_hello(
+        "0.1.27".into(),
+        None,
+        true,
+        RemoteConfig {
+            auth_token: Some("SUPER-SECRET-LOCAL".into()),
+            ..Default::default()
+        },
+        Default::default(),
+        tokio::sync::mpsc::unbounded_channel().0,
+    );
+    let p2p = P2pManager::new();
+
+    // MCP 入口必须拒绝非 Tailscale 目标
+    for bad in [
+        format!("http://127.0.0.1:{port}"),
+        "http://169.254.169.254".to_string(),
+        "https://evil.example".to_string(),
+    ] {
+        let err = super::mesh::probe_manual_peer_mcp(&state, &p2p, &bad, None, None)
+            .await
+            .expect_err("MCP 探测必须拦截非 Tailscale 目标");
+        assert!(err.contains("Tailscale"), "got: {err}");
+    }
+
+    // 桌面手动探测非 Tailscale 目标（如 127.0.0.1）不得携带本机 auth_token
+    let _ = probe_manual_peer(&state, &p2p, &format!("127.0.0.1:{port}"), None)
+        .await
+        .expect("probe ok");
+    assert!(
+        seen_auth.lock().await.is_none(),
+        "非 Tailscale 目标不得收到本机 auth_token"
+    );
+
+    assert!(super::probe::is_tailscale_host("100.64.1.2"));
+    assert!(super::probe::is_tailscale_host("fd7a:115c:a1e0::1"));
+    assert!(super::probe::is_tailscale_host("mac.tail123.ts.net"));
+    assert!(!super::probe::is_tailscale_host("192.168.1.1"));
+    assert!(!super::probe::is_tailscale_host("evil.example"));
+}

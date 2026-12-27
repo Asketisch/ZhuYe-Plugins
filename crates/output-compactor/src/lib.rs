@@ -126,6 +126,19 @@ pub fn dispatch_tool(name: &str, args: &Value, cfg: &CompactorConfig) -> Value {
                 Ok(p) => p,
                 Err(e) => return err_text(e),
             };
+            const MAX_INDEX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+            let meta = match std::fs::metadata(&path) {
+                Ok(m) => m,
+                Err(e) => return err_text(format!("读取 {} 元数据失败: {e}", path.display())),
+            };
+            if meta.len() > MAX_INDEX_FILE_BYTES {
+                return err_text(format!(
+                    "文件 {} 大小（{} 字节）超过 ctx_index_file 上限（{} 字节）",
+                    path.display(),
+                    meta.len(),
+                    MAX_INDEX_FILE_BYTES
+                ));
+            }
             let content = match std::fs::read_to_string(&path) {
                 Ok(c) => c,
                 Err(e) => return err_text(format!("读取 {} 失败: {e}", path.display())),
@@ -272,14 +285,16 @@ pub fn evaluate_post_tool_hook(raw: &str, cfg: &CompactorConfig) -> Value {
         if let Ok(id) = store.archive_text(&src, &res.category, &workspace, &redacted_archive) {
             doc_id = Some(id);
         }
-        let _ = store.record_savings(
-            &workspace,
-            tool,
-            &res.category,
-            res.bytes_before,
-            res.bytes_after,
-            doc_id,
-        );
+        if mode != CompactMode::Observe {
+            let _ = store.record_savings(
+                &workspace,
+                tool,
+                &res.category,
+                res.bytes_before,
+                res.bytes_after,
+                doc_id,
+            );
+        }
     }
 
     if mode == CompactMode::Observe {

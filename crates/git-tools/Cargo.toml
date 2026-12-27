@@ -11,6 +11,7 @@ name = "zhuye_git_tools"
 
 [dependencies]
 serde_json         = { workspace = true }
+plugin-mcp         = { workspace = true }
 git          = { workspace = true }
 tokio              = { workspace = true, features = ["rt-multi-thread", "macros"] }
 

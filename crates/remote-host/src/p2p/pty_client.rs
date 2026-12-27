@@ -157,6 +157,7 @@ pub async fn start_ws_pty(
 
     tokio::spawn(async move {
         let (mut sink, mut stream) = ws.split();
+        let mut exit_code: Option<i32> = None;
         loop {
             tokio::select! {
                 _ = cancel_task.cancelled() => break,
@@ -177,7 +178,10 @@ pub async fn start_ws_pty(
                                         data_b64,
                                     }));
                                 }
-                                WsPtyFrame::Exit { .. } => break,
+                                WsPtyFrame::Exit { code } => {
+                                    exit_code = code;
+                                    break;
+                                }
                                 WsPtyFrame::Error { msg } => {
                                     let bytes = format!("\r\n[tailscale pty error] {msg}\r\n");
                                     state_c.push_event(SidecarPushEvent::PtyEvent(PtyEventDto::Output {
@@ -202,7 +206,7 @@ pub async fn start_ws_pty(
         }
         state_c.push_event(SidecarPushEvent::PtyEvent(PtyEventDto::Exit {
             id: id_c,
-            code: None,
+            code: exit_code,
         }));
     });
 

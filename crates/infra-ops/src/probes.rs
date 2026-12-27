@@ -106,9 +106,7 @@ fn tool_version(prog: &str, flag: &str) -> Option<String> {
 
 /// 采集跨平台系统概览与本地常用开发运维工具链探测。
 pub fn system_health_snapshot() -> Value {
-    let cpu_cores = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(1);
+    let cpu_cores = std::thread::available_parallelism().map_or(1, |n| n.get());
 
     let os_detail = if cfg!(target_os = "macos") {
         run_cmd_bounded("sw_vers", &[])

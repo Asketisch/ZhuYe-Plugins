@@ -421,6 +421,7 @@ name = "browser"
 version = "0.2.0"
 dependencies = [
  "config",
+ "plugin-mcp",
  "serde",
  "serde_json",
  "tempfile",
@@ -629,6 +630,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "fs",
+ "plugin-mcp",
  "protocol",
  "regex",
  "reqwest",
@@ -671,6 +673,7 @@ dependencies = [
  "base64 0.23.1",
  "enigo",
  "image",
+ "plugin-mcp",
  "serde",
  "serde_json",
  "tempfile",
@@ -1647,6 +1650,7 @@ name = "git-tools"
 version = "0.1.0"
 dependencies = [
  "git",
+ "plugin-mcp",
  "serde_json",
  "tempfile",
  "tokio",
@@ -2242,6 +2246,7 @@ version = "0.1.0"
 dependencies = [
  "config",
  "parking_lot",
+ "plugin-mcp",
  "rustix 1.1.6",
  "serde",
  "serde_json",
@@ -2566,6 +2571,7 @@ dependencies = [
  "llama-cpp-2",
  "memory",
  "parking_lot",
+ "plugin-mcp",
  "protocol",
  "rollout",
  "sanitize",
@@ -3759,7 +3765,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "remote-host"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "chrono",
  "dirs",
@@ -3785,7 +3791,7 @@ dependencies = [
 
 [[package]]
 name = "remote-ipc"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "protocol",
  "serde",
@@ -4360,6 +4366,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "parking_lot",
+ "plugin-mcp",
  "regex",
  "serde_json",
  "tempfile",

@@ -153,8 +153,7 @@ pub struct Report {
 fn str_field(v: &Value, key: &str) -> String {
     v.get(key)
         .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or("")
+        .map_or("", str::trim)
         .to_string()
 }
 

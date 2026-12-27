@@ -174,7 +174,7 @@ pub fn append_body_chunk_bounded(
     Ok(false)
 }
 
-enum LineRead {
+pub enum LineRead {
     Eof,
     Line(String),
     TooLong,
@@ -182,7 +182,7 @@ enum LineRead {
 }
 
 /// 从 `BufRead` 读取单行并强制字节上限；超长时继续丢弃至换行以保持后续帧同步。
-fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> io::Result<LineRead> {
+pub fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> io::Result<LineRead> {
     let mut buf = Vec::new();
     let mut overflow = false;
     loop {
@@ -617,20 +617,32 @@ pub fn is_restricted_ip(ip: IpAddr) -> bool {
                 return is_restricted_ip(IpAddr::V4(mapped));
             }
             let seg = v6.segments();
-            // 修复原因/依据：拦截 NAT64（64:ff9b::/96）与 6to4（2002::/16），防止借助过渡地址绕过 IPv4 SSRF 拦截。
+            // 修复原因/依据：拦截 IPv4 兼容地址（::/96）、NAT64（64:ff9b::/96 与本地 64:ff9b:1::/48）、
+            // Teredo（2001:0000::/32）与 6to4（2002::/16），防止借助过渡地址绕过 IPv4 SSRF 拦截。
+            let is_v4_compat = seg[0] == 0
+                && seg[1] == 0
+                && seg[2] == 0
+                && seg[3] == 0
+                && seg[4] == 0
+                && seg[5] == 0;
             let is_nat64 = seg[0] == 0x0064
                 && seg[1] == 0xff9b
                 && seg[2] == 0
                 && seg[3] == 0
                 && seg[4] == 0
                 && seg[5] == 0;
+            let is_local_nat64 = seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0x0001;
+            let is_teredo = seg[0] == 0x2001 && seg[1] == 0x0000;
             let is_6to4 = seg[0] == 0x2002;
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
                 || v6.is_unique_local()
                 || v6.is_unicast_link_local()
+                || is_v4_compat
                 || is_nat64
+                || is_local_nat64
+                || is_teredo
                 || is_6to4
         }
     }
@@ -712,8 +724,7 @@ fn atomic_write_bytes_inner(path: &Path, bytes: &[u8], private_mode: bool) -> Re
     }
     let fname = path
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".to_string());
+        .map_or_else(|| "file".to_string(), |n| n.to_string_lossy().into_owned());
     let tmp = path.with_file_name(format!(".{fname}.{}.tmp", uuid::Uuid::new_v4()));
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
@@ -772,7 +783,7 @@ pub fn format_markdown_table(headers: &[String], rows: &[Vec<String>], max_rows:
     for row in rows.iter().take(take_n) {
         out.push('|');
         for i in 0..headers.len() {
-            let cell = row.get(i).map(String::as_str).unwrap_or("");
+            let cell = row.get(i).map_or("", String::as_str);
             out.push(' ');
             out.push_str(&esc(cell));
             out.push_str(" |");
@@ -1018,5 +1029,21 @@ mod tests {
             std::fs::metadata(&secret).unwrap().permissions().mode() & 0o777,
             0o600
         );
+    }
+
+    #[test]
+    fn restricted_ip_blocks_v4_compat_teredo_and_local_nat64() {
+        for ip in [
+            "::169.254.169.254",
+            "2001:0000:4136:e378:8000:63bf:3fff:fdd2",
+            "64:ff9b:1::127.0.0.1",
+            "64:ff9b::10.0.0.1",
+        ] {
+            let parsed: IpAddr = ip.parse().unwrap();
+            assert!(is_restricted_ip(parsed), "应拦截受限 IPv6 过渡地址: {ip}");
+        }
+        assert!(!is_restricted_ip(
+            "2606:2800:220:1:248:1893:25c8:1946".parse().unwrap()
+        ));
     }
 }

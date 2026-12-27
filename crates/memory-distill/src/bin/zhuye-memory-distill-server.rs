@@ -4,7 +4,7 @@
 //! 1. `stdin`/`stdout`：手写行分隔 JSON-RPC 2.0 MCP 服务（stdout 严格仅出协议响应，日志全走 stderr）；
 //! 2. 本机 IPC 监听 + 有界后台沉淀队列：异步消费来自 `zhuye-memory-distill-hook` 的 `TurnSettled` 事件。
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, Write};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -13,6 +13,7 @@ use zhuye_memory_distill::config::{MemoryDistillConfig, resolve_user_data_dir};
 use zhuye_memory_distill::engine::build_engine;
 use zhuye_memory_distill::ipc::start_ipc_server;
 use zhuye_memory_distill::mcp::{DistillService, handle_request, run_background_queue};
+use zhuye_plugin_mcp::{LineRead, MAX_STDIO_LINE_BYTES, read_bounded_line};
 
 fn main() {
     init_stderr_tracing();
@@ -45,11 +46,34 @@ fn main() {
     };
 
     let stdin = io::stdin();
+    let mut reader = stdin.lock();
     let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => break,
+    loop {
+        let line = match read_bounded_line(&mut reader, MAX_STDIO_LINE_BYTES) {
+            Ok(LineRead::Line(l)) => l,
+            Ok(LineRead::TooLong) => {
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": { "code": -32600, "message": "request line too large" },
+                });
+                if writeln!(stdout, "{err}").is_err() || stdout.flush().is_err() {
+                    break;
+                }
+                continue;
+            }
+            Ok(LineRead::InvalidUtf8) => {
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": { "code": -32700, "message": "invalid utf-8" },
+                });
+                if writeln!(stdout, "{err}").is_err() || stdout.flush().is_err() {
+                    break;
+                }
+                continue;
+            }
+            Ok(LineRead::Eof) | Err(_) => break,
         };
         let trimmed = line.trim();
         if trimmed.is_empty() {

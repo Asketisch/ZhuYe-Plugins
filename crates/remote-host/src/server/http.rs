@@ -88,48 +88,63 @@ pub(super) fn parse_http_headers(raw: &[u8]) -> Result<ParsedHeader, (u16, &'sta
         .to_ascii_uppercase();
     let target = parts.next().ok_or((400, "missing http target"))?;
     let version = parts.next().unwrap_or("HTTP/1.1");
+    if parts.next().is_some() {
+        return Err((400, "unexpected extra token in request line"));
+    }
     let (path, query) = match target.split_once('?') {
         Some((p, q)) => (p.to_string(), Some(q.to_string())),
         None => (target.to_string(), None),
     };
-    let mut headers = Vec::new();
+    let mut headers: Vec<(String, String)> = Vec::new();
     let mut content_length: Option<usize> = None;
     let mut has_transfer_encoding = false;
     let mut has_upgrade = false;
     let mut conn_close = false;
     let mut conn_keep_alive = false;
     for line in lines {
-        if let Some((k, v)) = line.split_once(':') {
-            let key = k.trim().to_string();
-            let val = v.trim().to_string();
-            if key.eq_ignore_ascii_case("content-length") {
-                if val.is_empty() || !val.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err((400, "invalid Content-Length header"));
-                }
-                let parsed_len = val
-                    .parse::<usize>()
-                    .map_err(|_| (400, "Content-Length out of range"))?;
-                if let Some(prev) = content_length
-                    && prev != parsed_len
-                {
-                    return Err((400, "conflicting Content-Length headers"));
-                }
-                content_length = Some(parsed_len);
-            } else if key.eq_ignore_ascii_case("transfer-encoding") {
-                has_transfer_encoding = true;
-            } else if key.eq_ignore_ascii_case("upgrade") && val.eq_ignore_ascii_case("websocket") {
-                has_upgrade = true;
-            } else if key.eq_ignore_ascii_case("connection") {
-                let low = val.to_ascii_lowercase();
-                if low.split(',').any(|t| t.trim() == "close") {
-                    conn_close = true;
-                }
-                if low.split(',').any(|t| t.trim() == "keep-alive") {
-                    conn_keep_alive = true;
-                }
-            }
-            headers.push((key, val));
+        let Some((k, v)) = line.split_once(':') else {
+            return Err((400, "malformed header line missing colon"));
+        };
+        if k.is_empty() || k.bytes().any(|b| b.is_ascii_whitespace()) {
+            return Err((400, "malformed header name"));
         }
+        let key = k.to_string();
+        let val = v.trim().to_string();
+        // 修复原因/依据：拒绝重复 Host / Origin / Authorization，防止前置校验与后端读取不同副本引发走私或绕过。
+        if (key.eq_ignore_ascii_case("host")
+            || key.eq_ignore_ascii_case("origin")
+            || key.eq_ignore_ascii_case("authorization"))
+            && headers.iter().any(|(ek, _)| ek.eq_ignore_ascii_case(&key))
+        {
+            return Err((400, "duplicate singular header"));
+        }
+        if key.eq_ignore_ascii_case("content-length") {
+            if val.is_empty() || !val.bytes().all(|b| b.is_ascii_digit()) {
+                return Err((400, "invalid Content-Length header"));
+            }
+            let parsed_len = val
+                .parse::<usize>()
+                .map_err(|_| (400, "Content-Length out of range"))?;
+            if let Some(prev) = content_length
+                && prev != parsed_len
+            {
+                return Err((400, "conflicting Content-Length headers"));
+            }
+            content_length = Some(parsed_len);
+        } else if key.eq_ignore_ascii_case("transfer-encoding") {
+            has_transfer_encoding = true;
+        } else if key.eq_ignore_ascii_case("upgrade") && val.eq_ignore_ascii_case("websocket") {
+            has_upgrade = true;
+        } else if key.eq_ignore_ascii_case("connection") {
+            let low = val.to_ascii_lowercase();
+            if low.split(',').any(|t| t.trim() == "close") {
+                conn_close = true;
+            }
+            if low.split(',').any(|t| t.trim() == "keep-alive") {
+                conn_keep_alive = true;
+            }
+        }
+        headers.push((key, val));
     }
     if has_transfer_encoding && content_length.is_some() {
         return Err((400, "conflicting Transfer-Encoding and Content-Length"));

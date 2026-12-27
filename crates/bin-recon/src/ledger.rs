@@ -34,8 +34,7 @@ fn now() -> String {
 fn new_id(title: &str) -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_nanos());
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in nanos
         .to_le_bytes()

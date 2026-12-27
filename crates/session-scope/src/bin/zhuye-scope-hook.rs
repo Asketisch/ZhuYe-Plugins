@@ -30,8 +30,7 @@ fn main() {
         .ok()
         .filter(|s| !s.trim().is_empty())
         .and_then(|s| serde_json::from_str::<ScopeConfig>(&s).ok())
-        .map(|c| c.scope_mode())
-        .unwrap_or(ScopeMode::Enforce);
+        .map_or(ScopeMode::Enforce, |c| c.scope_mode());
     let decision = run_hook_guarded(
         || {
             if let Ok(raw_cfg) = std::env::var(PLUGIN_CONFIG_ENV)

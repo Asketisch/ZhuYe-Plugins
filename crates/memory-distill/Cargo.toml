@@ -27,6 +27,7 @@ rollout  = { workspace = true }
 sanitize = { workspace = true }
 config   = { workspace = true }
 fs       = { workspace = true }
+plugin-mcp = { workspace = true }
 serde          = { workspace = true }
 serde_json     = { workspace = true }
 thiserror      = { workspace = true }

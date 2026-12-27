@@ -199,6 +199,7 @@ pub async fn start_ssh_pty(
             reservation.active = false;
         } else {
             let _ = child.kill();
+            let _ = child.wait();
             return Err("terminal closed while starting".to_string());
         }
     }
@@ -264,6 +265,7 @@ pub fn try_close(id: &str) -> Result<bool, String> {
     match slot {
         Some(SshTerminalSlot::Active { mut term, .. }) => {
             let _ = term.child.kill();
+            let _ = term.child.wait();
             Ok(true)
         }
         Some(SshTerminalSlot::Starting { .. }) => Ok(true),

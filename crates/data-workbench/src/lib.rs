@@ -266,9 +266,10 @@ fn handle_convert(args: &Value, cfg: &DataConfig) -> Result<Value, String> {
         load_tabular_file(&in_path, None, cfg.max_file_mb)?
     };
 
-    let out_fmt = opt_str(args, "output_format")
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_else(|| crate::csv_io::infer_format_from_path(&out_path));
+    let out_fmt = opt_str(args, "output_format").map_or_else(
+        || crate::csv_io::infer_format_from_path(&out_path),
+        str::to_ascii_lowercase,
+    );
 
     let content = match out_fmt.as_str() {
         "csv" => render_delimited(&data.headers, &data.rows, ','),

@@ -70,7 +70,7 @@ jobs:
           key: release-${{ matrix.runner }}-${{ matrix.targets_key }}
           cache-all-crates: false
       - name: Prune stale release caches
-        if: matrix.targets_key != 'any'
+        if: matrix.targets_key != 'any' && github.ref == 'refs/heads/main'
         continue-on-error: true
         shell: bash
         env:
@@ -78,7 +78,7 @@ jobs:
           CACHE_PREFIX: "v0-rust-release-${{ matrix.runner }}-${{ matrix.targets_key }}-build-"
         run: |
           set -euo pipefail
-          ids="$(gh cache list -R "$GITHUB_REPOSITORY" --key "$CACHE_PREFIX" --limit 50 \
+          ids="$(gh cache list -R "$GITHUB_REPOSITORY" --ref refs/heads/main --key "$CACHE_PREFIX" --limit 50 \
             --json id,key,createdAt --jq '[.[] | select(.key | startswith(env.CACHE_PREFIX))] | sort_by(.createdAt) | reverse | .[1:] | .[].id')"
           for id in $ids; do
             gh cache delete -R "$GITHUB_REPOSITORY" "$id" || true

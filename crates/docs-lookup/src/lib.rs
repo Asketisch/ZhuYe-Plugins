@@ -195,7 +195,7 @@ async fn resolve_library(
                 "source": "crates.io",
                 "name": c["name"],
                 "version": c["max_version"],
-                "docs_url": c["documentation"].as_str().filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| format!("https://docs.rs/{lib}")),
+                "docs_url": c["documentation"].as_str().filter(|s| !s.is_empty()).map_or_else(|| format!("https://docs.rs/{lib}"), str::to_string),
                 "repository": c["repository"],
             }));
         }

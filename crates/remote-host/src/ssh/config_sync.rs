@@ -42,33 +42,42 @@ async fn run_ssh_script_with_stdin(
     if stdin_bytes.is_none() {
         cmd.stdin(Stdio::null());
     }
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
     let mut child = cmd.spawn().map_err(|e| spawn_error_message(&bin, e))?;
-    if let Some(bytes) = stdin_bytes
-        && let Some(mut stdin) = child.stdin.take()
-    {
-        let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
-        tokio::time::timeout(remain, stdin.write_all(bytes))
-            .await
-            .map_err(|_| "写入远端配置/凭据管道超时".to_string())?
-            .map_err(|e| format!("写入远端配置/凭据管道失败: {e}"))?;
-        let _ = stdin.shutdown().await;
-    }
-    let remain = deadline.saturating_duration_since(tokio::time::Instant::now());
-    let out = tokio::time::timeout(remain, child.wait_with_output())
-        .await
-        .map_err(|_| "同步远端模型配置超时".to_string())?
-        .map_err(|e| format!("等待远端模型同步退出失败: {e}"))?;
+    let (write_err, status, stdout, stderr) = super::workspace_proxy::run_child_with_stdin_bounded(
+        &mut child,
+        std::time::Duration::from_secs(20),
+        256 * 1024,
+        256 * 1024,
+        "同步远端模型配置超时",
+        |mut stdin| async move {
+            if let Some(bytes) = stdin_bytes {
+                stdin
+                    .write_all(bytes)
+                    .await
+                    .map_err(|e| format!("写入远端配置/凭据管道失败: {e}"))?;
+                let _ = stdin.shutdown().await;
+            }
+            Ok(())
+        },
+    )
+    .await?;
     drop(guard);
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(format!(
-            "远端同步失败(退出码 {:?}): {}",
-            out.status.code(),
-            stderr.trim()
-        ));
+    if !status.success() {
+        let stderr_s = String::from_utf8_lossy(&stderr);
+        return Err(match (write_err, stderr_s.trim().is_empty()) {
+            (Some(we), true) => we,
+            (Some(we), false) => format!("{we}: {}", stderr_s.trim()),
+            (None, _) => format!(
+                "远端同步失败(退出码 {:?}): {}",
+                status.code(),
+                stderr_s.trim()
+            ),
+        });
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    if let Some(we) = write_err {
+        return Err(we);
+    }
+    Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
 
 /// 当开关开启且本地已配置模型组时，将全量本地模型组与凭据同步至远端 `~/.zhuye/`。

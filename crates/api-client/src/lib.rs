@@ -243,10 +243,7 @@ async fn execute_http(
     let mut base_headers: Vec<(String, String)> = Vec::new();
     if let Some(hdrs) = headers_obj {
         for (k, v) in hdrs {
-            let raw = v
-                .as_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| v.to_string());
+            let raw = v.as_str().map_or_else(|| v.to_string(), str::to_string);
             base_headers.push((k.clone(), interpolate_vars(&raw, vars)));
         }
     }
@@ -321,10 +318,7 @@ async fn execute_http(
         .map(|q| {
             q.iter()
                 .map(|(k, v)| {
-                    let raw = v
-                        .as_str()
-                        .map(str::to_string)
-                        .unwrap_or_else(|| v.to_string());
+                    let raw = v.as_str().map_or_else(|| v.to_string(), str::to_string);
                     (k.clone(), interpolate_vars(&raw, vars))
                 })
                 .collect()
@@ -594,10 +588,7 @@ fn handle_env_manage(args: &Value) -> Result<Value, String> {
                 .ok_or_else(|| "set 操作需要 vars 对象".to_string())?;
             let entry = store.entry(name.to_string()).or_default();
             for (k, v) in incoming {
-                let s = v
-                    .as_str()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| v.to_string());
+                let s = v.as_str().map_or_else(|| v.to_string(), str::to_string);
                 entry.insert(k.clone(), s);
             }
             let saved_keys = entry.len();

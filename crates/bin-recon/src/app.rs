@@ -98,7 +98,7 @@ fn walk_files(
             continue;
         }
         let path = entry.path();
-        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
         let child_rel = if rel.is_empty() {
             name.clone()
         } else {
@@ -109,7 +109,7 @@ fn walk_files(
                 walk_files(&path, &child_rel, depth + 1, out, max)?;
             }
         } else {
-            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let size = entry.metadata().map_or(0, |m| m.len());
             out.push((child_rel, size));
         }
     }
@@ -133,14 +133,12 @@ pub fn classify_dir(dir: &Path) -> Result<Identified, String> {
     if has("AndroidManifest.xml") {
         return Ok(identified(Kind::AndroidDir));
     }
-    let dotnet = std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.filter_map(Result::ok).any(|e| {
-                e.path().extension().is_some_and(|x| x == "json")
-                    && e.file_name().to_string_lossy().ends_with(".deps.json")
-            })
+    let dotnet = std::fs::read_dir(dir).is_ok_and(|rd| {
+        rd.filter_map(Result::ok).any(|e| {
+            e.path().extension().is_some_and(|x| x == "json")
+                && e.file_name().to_string_lossy().ends_with(".deps.json")
         })
-        .unwrap_or(false);
+    });
     Ok(if dotnet {
         identified(Kind::DotnetApp)
     } else {

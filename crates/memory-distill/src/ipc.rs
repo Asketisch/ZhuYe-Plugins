@@ -128,7 +128,8 @@ pub fn start_ipc_server(
     queue_tx: mpsc::Sender<TurnSettledIpcRequest>,
 ) -> Result<IpcServerHandle, DistillError> {
     let dir = endpoints_dir(user_data_dir);
-    std::fs::create_dir_all(&dir)?;
+    // 修复原因/依据：确保端点目录及 Unix socket 父目录在创建时即收紧为 0o700，消除 bind 后 chmod 前的竞态窗口。
+    zhuye_plugin_mcp::ensure_private_dir(&dir).map_err(DistillError::Ipc)?;
     let pid = std::process::id();
     let meta_path = dir.join(format!("{pid}.json"));
     let ws_canon = normalize_workspace_str(workspace);
@@ -139,9 +140,7 @@ pub fn start_ipc_server(
         use std::os::unix::fs::PermissionsExt;
         use std::os::unix::net::UnixListener;
 
-        let socket_path = user_data_dir
-            .join("run")
-            .join(format!("memory-distill-{pid}.sock"));
+        let socket_path = dir.join(format!("memory-distill-{pid}.sock"));
         if socket_path.exists() {
             let _ = std::fs::remove_file(&socket_path);
         }
@@ -232,24 +231,10 @@ pub fn start_ipc_server(
 fn write_meta_file(path: &Path, meta: &EndpointMeta) -> Result<(), DistillError> {
     let json = serde_json::to_string(meta)
         .map_err(|e| DistillError::Ipc(format!("序列化 IPC 端点失败: {e}")))?;
-    zhuye_fs::write_atomic(path, json.as_bytes())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-    }
+    // 修复原因/依据：临时文件创建即设 0o600，消除先写后 chmod 竞态。
+    zhuye_plugin_mcp::atomic_write_bytes_private(path, json.as_bytes())
+        .map_err(DistillError::Ipc)?;
     Ok(())
-}
-
-fn constant_time_eq_bytes(a: &[u8], b: &[u8]) -> bool {
-    use sha2::{Digest, Sha256};
-    let da = Sha256::digest(a);
-    let db = Sha256::digest(b);
-    let mut diff = 0u8;
-    for (&x, &y) in da.iter().zip(db.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
 }
 
 fn handle_stream<S: std::io::Read + std::io::Write>(
@@ -278,10 +263,9 @@ fn handle_stream<S: std::io::Read + std::io::Write>(
     let ack = match serde_json::from_str::<TurnSettledIpcRequest>(line.trim()) {
         Ok(req) => {
             if let Some(expected) = expected_token
-                && !req
-                    .token
-                    .as_deref()
-                    .is_some_and(|got| constant_time_eq_bytes(got.as_bytes(), expected.as_bytes()))
+                && !req.token.as_deref().is_some_and(|got| {
+                    zhuye_plugin_mcp::constant_time_eq(got.as_bytes(), expected.as_bytes())
+                })
             {
                 TurnSettledIpcAck {
                     accepted: false,
@@ -331,7 +315,7 @@ pub fn send_turn_settled(
 
     let ws_canon = normalize_workspace_str(Path::new(&req.workspace));
 
-    let mut candidates: Vec<(bool, PathBuf, EndpointMeta)> = Vec::new();
+    let mut candidates: Vec<(PathBuf, EndpointMeta)> = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
@@ -344,21 +328,22 @@ pub fn send_turn_settled(
             continue;
         };
         let ws_match = meta.workspace == ws_canon || meta.workspace == req.workspace;
-        candidates.push((ws_match, path, meta));
+        // 修复原因/依据：仅向工作区精确匹配的端点投递，严禁跨工作区回退串流记忆。
+        if !ws_match {
+            continue;
+        }
+        candidates.push((path, meta));
     }
 
-    // 精确匹配工作区的端点排在最前，其次按启动时间倒序。
-    candidates.sort_by(|a, b| {
-        b.0.cmp(&a.0)
-            .then_with(|| b.2.started_at.cmp(&a.2.started_at))
-    });
+    // 匹配端点按启动时间倒序。
+    candidates.sort_by(|a, b| b.1.started_at.cmp(&a.1.started_at));
 
     if candidates.is_empty() {
-        return Err("未找到运行中的 memory-distill 常驻服务".into());
+        return Err("未找到匹配当前工作区的运行中 memory-distill 常驻服务".into());
     }
 
     let mut last_err = String::new();
-    for (_, meta_path, meta) in candidates {
+    for (meta_path, meta) in candidates {
         let now = Instant::now();
         if now >= deadline {
             last_err = "已超出 memory-distill Hook IPC 总超时预算".into();
@@ -503,5 +488,40 @@ mod tests {
     fn strip_verbatim_prefix_normalizes_windows_unc_paths() {
         assert_eq!(strip_verbatim_prefix(r"\\?\C:\repo\ws"), r"C:\repo\ws");
         assert_eq!(strip_verbatim_prefix("/Users/alice/ws"), "/Users/alice/ws");
+    }
+
+    #[test]
+    fn ipc_never_routes_to_mismatched_workspace_and_secures_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("home");
+        let ws_a = tmp.path().join("ws-a");
+        let ws_b = tmp.path().join("ws-b");
+        std::fs::create_dir_all(&ws_a).unwrap();
+        std::fs::create_dir_all(&ws_b).unwrap();
+
+        let (tx, mut rx) = mpsc::channel(8);
+        let _handle = start_ipc_server(&data, &ws_a, tx).unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(endpoints_dir(&data))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o700);
+        }
+
+        let wrong_ws_req = TurnSettledIpcRequest {
+            token: None,
+            session_id: "sess-b".into(),
+            turn_id: "turn-1".into(),
+            workspace: ws_b.display().to_string(),
+            summary: "不应串流到 ws-a".into(),
+            tool_calls: 1,
+        };
+        assert!(send_turn_settled(&data, &wrong_ws_req, Duration::from_millis(300)).is_err());
+        assert!(rx.try_recv().is_err());
     }
 }

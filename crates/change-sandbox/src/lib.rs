@@ -338,25 +338,36 @@ fn record(
         } else {
             store.workspace.join(key)
         };
-        let bytes =
-            std::fs::read(&path).map_err(|e| format!("无法读取 {}：{e}", path.display()))?;
+        let cap = store.cfg.max_shadow_mb * 1024 * 1024;
+        let meta = std::fs::metadata(&path)
+            .map_err(|e| format!("无法读取 {} 元数据：{e}", path.display()))?;
         let mut ev = Event::new(
             if is_delete { "delete" } else { "snapshot" },
             key,
             tool,
             outside,
         );
-        ev.size = Some(bytes.len() as u64);
-        let cap = store.cfg.max_shadow_mb * 1024 * 1024;
-        if bytes.len() as u64 > cap {
+        ev.size = Some(meta.len());
+        if meta.len() > cap {
+            // 修复原因/依据：先查 metadata().len() 跳过超大文件，防止 std::fs::read 整份读入引发 OOM。
             ev.skipped = Some(format!(
                 "超过 max_shadow_mb={}，只记事件不存对象",
                 store.cfg.max_shadow_mb
             ));
         } else {
-            match store.put_object(cs, &bytes) {
-                Ok(sha) => ev.sha256 = Some(sha),
-                Err(e) => ev.skipped = Some(e),
+            let bytes =
+                std::fs::read(&path).map_err(|e| format!("无法读取 {}：{e}", path.display()))?;
+            ev.size = Some(bytes.len() as u64);
+            if bytes.len() as u64 > cap {
+                ev.skipped = Some(format!(
+                    "超过 max_shadow_mb={}，只记事件不存对象",
+                    store.cfg.max_shadow_mb
+                ));
+            } else {
+                match store.put_object(cs, &bytes) {
+                    Ok(sha) => ev.sha256 = Some(sha),
+                    Err(e) => ev.skipped = Some(e),
+                }
             }
         }
         ev
@@ -592,13 +603,11 @@ fn run_git(store: &Store, args: &[&str], cap: usize) -> Result<(bool, Vec<u8>, S
     let t_out = child
         .stdout
         .take()
-        .map(|p| drain(p, cap))
-        .unwrap_or_else(|| std::thread::spawn(Vec::new));
-    let t_err = child
-        .stderr
-        .take()
-        .map(|p| drain(p, GIT_OUTPUT_CAP))
-        .unwrap_or_else(|| std::thread::spawn(Vec::new));
+        .map_or_else(|| std::thread::spawn(Vec::new), |p| drain(p, cap));
+    let t_err = child.stderr.take().map_or_else(
+        || std::thread::spawn(Vec::new),
+        |p| drain(p, GIT_OUTPUT_CAP),
+    );
     let deadline = Instant::now() + GIT_TIMEOUT;
     let status = loop {
         match child.try_wait() {
@@ -624,12 +633,13 @@ fn run_git(store: &Store, args: &[&str], cap: usize) -> Result<(bool, Vec<u8>, S
 /// `(是否在 git 工作区内, 仓库顶层目录)`；git 不可用时视为不在。
 fn git_repo_info(store: &Store) -> Result<(bool, Option<String>), String> {
     Ok(
-        run_git(store, &["rev-parse", "--show-toplevel"], GIT_OUTPUT_CAP)
-            .map(|(ok, out, _)| {
+        run_git(store, &["rev-parse", "--show-toplevel"], GIT_OUTPUT_CAP).map_or(
+            (false, None),
+            |(ok, out, _)| {
                 let top = String::from_utf8_lossy(&out).trim().to_string();
                 (!top.is_empty() && ok, (!top.is_empty()).then_some(top))
-            })
-            .unwrap_or((false, None)),
+            },
+        ),
     )
 }
 
@@ -653,9 +663,7 @@ fn status(store: &Store, id: Option<&str>) -> Result<Value, String> {
     };
     let entries = store.entries(&cs);
     let count = |kind: &str| entries.iter().filter(|e| e.status == kind).count();
-    let objects = std::fs::read_dir(store.dir(&cs.id)?.join("objects"))
-        .map(|n| n.count())
-        .unwrap_or(0);
+    let objects = std::fs::read_dir(store.dir(&cs.id)?.join("objects")).map_or(0, |n| n.count());
     Ok(json!({
         "change_set": cs.id,
         "status": cs.status,

@@ -736,7 +736,7 @@ fn verify_requires_evidence_for_every_claim() {
     assert_eq!(st["verification"]["unverified"], 4, "{st}");
 
     // 修正后的报告重新核验通过；核验是幂等的
-    let mut fixed = rep.clone();
+    let mut fixed = rep;
     fixed["claims"] = json!([{ "claim": "tests pass", "command": "cargo test", "exit_code": 0 }]);
     ok(
         &ws,
