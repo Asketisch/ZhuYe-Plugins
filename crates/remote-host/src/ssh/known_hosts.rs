@@ -129,50 +129,49 @@ async fn scan_remote_fingerprints(
         return Err(format!("未能从远端获取 SSH 公钥({entry}): {}", err.trim()));
     }
 
-    let payload = format!("{}\n", raw_lines.join("\n"));
     let keygen = resolve_ssh_tool("ssh-keygen", host.ssh_bin.as_deref());
-    let mut fp_cmd = tokio::process::Command::new(&keygen);
+    let mut out = Vec::with_capacity(raw_lines.len());
+    for raw_line in raw_lines {
+        let kt = extract_key_pair(&raw_line).map_or_else(|| "unknown".into(), |(k, _)| k);
+        // 修复原因/依据：按行单独调用 ssh-keygen，避免某行被跳过导致后续指纹下标错位张冠李戴。
+        let fingerprint = fingerprint_single_line(&keygen, &raw_line)
+            .await
+            .unwrap_or_else(|| raw_line.clone());
+        out.push(HostKeyFingerprint {
+            key_type: kt,
+            fingerprint,
+            raw_line,
+        });
+    }
+    Ok(out)
+}
+
+async fn fingerprint_single_line(keygen: &str, raw_line: &str) -> Option<String> {
+    let mut fp_cmd = tokio::process::Command::new(keygen);
     apply_windows_no_window_tokio(&mut fp_cmd);
     fp_cmd
-        .kill_on_drop(true)
         .args(["-lf", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = fp_cmd
-        .spawn()
-        .map_err(|e| format!("无法执行 ssh-keygen({keygen}): {e}"))?;
+    let mut child = fp_cmd.spawn().ok()?;
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(payload.as_bytes()).await;
+        let _ = stdin.write_all(raw_line.as_bytes()).await;
+        let _ = stdin.write_all(b"\n").await;
         let _ = stdin.shutdown().await;
     }
     let fp_out = tokio::time::timeout(std::time::Duration::from_secs(5), child.wait_with_output())
         .await
-        .map_err(|_| "ssh-keygen 解析指纹超时".to_string())?
-        .map_err(|e| format!("ssh-keygen 解析指纹失败: {e}"))?;
-    let fp_lines: Vec<String> = String::from_utf8_lossy(&fp_out.stdout)
+        .ok()?
+        .ok()?;
+    if !fp_out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&fp_out.stdout)
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty())
+        .find(|l| !l.is_empty())
         .map(ToOwned::to_owned)
-        .collect();
-
-    Ok(raw_lines
-        .into_iter()
-        .enumerate()
-        .map(|(idx, raw_line)| {
-            let kt = extract_key_pair(&raw_line).map_or_else(|| "unknown".into(), |(k, _)| k);
-            let fingerprint = fp_lines
-                .get(idx)
-                .cloned()
-                .unwrap_or_else(|| raw_line.clone());
-            HostKeyFingerprint {
-                key_type: kt,
-                fingerprint,
-                raw_line,
-            }
-        })
-        .collect())
 }
 
 /// 预检指定主机的 `known_hosts` 信任状态。

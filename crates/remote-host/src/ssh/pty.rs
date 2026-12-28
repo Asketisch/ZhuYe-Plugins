@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use zhuye_remote_ipc::{PtyEventDto, RemoteHost, SidecarPushEvent};
@@ -18,7 +18,7 @@ use crate::runtime_state::{SidecarState, base64_encode};
 
 struct SshTerminal {
     master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
     _askpass: Option<AskpassGuard>,
 }
@@ -179,10 +179,32 @@ pub async fn start_ssh_pty(
     }
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    // 修复原因/依据：spawn_command 成功后任一步失败都必须 kill+wait 回收子进程，防止残留孤儿 ssh 进程。
+    let mut reader = match pair.master.try_clone_reader() {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e.to_string());
+        }
+    };
+    let writer = match pair.master.take_writer() {
+        Ok(w) => Arc::new(Mutex::new(w)),
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e.to_string());
+        }
+    };
     {
-        let mut map = SSH_TERMINALS.lock().map_err(|e| e.to_string())?;
+        let mut map = match SSH_TERMINALS.lock() {
+            Ok(m) => m,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e.to_string());
+            }
+        };
         if map.get(&id).is_some_and(|s| s.generation() == generation) {
             map.insert(
                 id.clone(),
@@ -232,12 +254,17 @@ pub async fn start_ssh_pty(
 }
 
 pub fn try_write(id: &str, data: &[u8]) -> Result<bool, String> {
-    let mut map = SSH_TERMINALS.lock().map_err(|e| e.to_string())?;
-    let Some(SshTerminalSlot::Active { term, .. }) = map.get_mut(id) else {
-        return Ok(false);
+    // 修复原因/依据：短锁克隆 writer 句柄后立即释放全局表锁，避免阻塞写入冻结其他终端操作。
+    let writer = {
+        let map = SSH_TERMINALS.lock().map_err(|e| e.to_string())?;
+        let Some(SshTerminalSlot::Active { term, .. }) = map.get(id) else {
+            return Ok(false);
+        };
+        Arc::clone(&term.writer)
     };
-    term.writer.write_all(data).map_err(|e| e.to_string())?;
-    term.writer.flush().map_err(|e| e.to_string())?;
+    let mut w = writer.lock().map_err(|e| e.to_string())?;
+    w.write_all(data).map_err(|e| e.to_string())?;
+    w.flush().map_err(|e| e.to_string())?;
     Ok(true)
 }
 
