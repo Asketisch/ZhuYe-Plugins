@@ -79,15 +79,15 @@ manual_div_ceil    = { level = "allow", priority = 10 }
 
 [workspace.dependencies]
 # Core primitive libraries pinned to Asketisch/ZhuYe main
-protocol       = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "cf32c7a05cd5c02c6dab9880339392fa83f6d35e" }
-zhuye-protocol = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "cf32c7a05cd5c02c6dab9880339392fa83f6d35e", package = "protocol" }
-config         = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "cf32c7a05cd5c02c6dab9880339392fa83f6d35e" }
-fs             = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "cf32c7a05cd5c02c6dab9880339392fa83f6d35e" }
-git            = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "cf32c7a05cd5c02c6dab9880339392fa83f6d35e" }
-memory         = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "cf32c7a05cd5c02c6dab9880339392fa83f6d35e" }
-bm25           = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "cf32c7a05cd5c02c6dab9880339392fa83f6d35e" }
-rollout        = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "cf32c7a05cd5c02c6dab9880339392fa83f6d35e" }
-sanitize       = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "cf32c7a05cd5c02c6dab9880339392fa83f6d35e" }
+protocol       = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "507ee71b8c1ca6cb86ccee04902d880b9df85b31" }
+zhuye-protocol = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "507ee71b8c1ca6cb86ccee04902d880b9df85b31", package = "protocol" }
+config         = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "507ee71b8c1ca6cb86ccee04902d880b9df85b31" }
+fs             = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "507ee71b8c1ca6cb86ccee04902d880b9df85b31" }
+git            = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "507ee71b8c1ca6cb86ccee04902d880b9df85b31" }
+memory         = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "507ee71b8c1ca6cb86ccee04902d880b9df85b31" }
+bm25           = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "507ee71b8c1ca6cb86ccee04902d880b9df85b31" }
+rollout        = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "507ee71b8c1ca6cb86ccee04902d880b9df85b31" }
+sanitize       = { git = "https://github.com/Asketisch/ZhuYe.git", rev = "507ee71b8c1ca6cb86ccee04902d880b9df85b31" }
 
 # Local plugin-side IPC & shared MCP framework
 zhuye-remote-ipc = { package = "remote-ipc", path = "crates/remote-ipc" }

@@ -18,8 +18,9 @@ mod tests;
 #[cfg(test)]
 mod ws_tests;
 
-use std::net::SocketAddr;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use tokio::net::{TcpListener, TcpStream};
@@ -47,6 +48,52 @@ use crate::tailscale;
 
 const TS_IDENTITY_TTL: Duration = Duration::from_secs(30);
 const TS_RETRY_COOLDOWN: Duration = Duration::from_secs(5);
+const AUTH_WINDOW: Duration = Duration::from_secs(60);
+const AUTH_MAX_FAILURES: u32 = 5;
+const AUTH_TRACKER_CAP: usize = 1024;
+
+fn auth_failures() -> &'static Mutex<HashMap<IpAddr, (u32, Instant)>> {
+    static MAP: OnceLock<Mutex<HashMap<IpAddr, (u32, Instant)>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn check_auth_rate_limit(ip: IpAddr, now: Instant) -> bool {
+    let Ok(mut map) = auth_failures().lock() else {
+        return true;
+    };
+    if let Some((count, first_at)) = map.get(&ip).copied() {
+        if now.duration_since(first_at) >= AUTH_WINDOW {
+            map.remove(&ip);
+            return true;
+        }
+        return count < AUTH_MAX_FAILURES;
+    }
+    true
+}
+
+fn record_auth_result(ip: IpAddr, ok: bool, now: Instant) {
+    let Ok(mut map) = auth_failures().lock() else {
+        return;
+    };
+    if ok {
+        map.remove(&ip);
+        return;
+    }
+    if map.len() >= AUTH_TRACKER_CAP {
+        map.retain(|_, (_, first_at)| now.duration_since(*first_at) < AUTH_WINDOW);
+    }
+    if map.len() >= AUTH_TRACKER_CAP {
+        if let Some(oldest) = map.iter().min_by_key(|(_, (_, at))| *at).map(|(k, _)| *k) {
+            map.remove(&oldest);
+        }
+    }
+    let entry = map.entry(ip).or_insert((0, now));
+    if now.duration_since(entry.1) >= AUTH_WINDOW {
+        *entry = (1, now);
+    } else {
+        entry.0 = entry.0.saturating_add(1);
+    }
+}
 
 #[derive(Default)]
 struct CachedTsIdentity {
@@ -123,6 +170,45 @@ pub async fn start_with_options(
     .await
 }
 
+async fn bind_dual_stack_or_v4(port: u16) -> std::io::Result<TcpListener> {
+    #[cfg(target_os = "linux")]
+    if let Ok(listener) = TcpListener::bind(SocketAddr::from(([0u16; 8], port))).await {
+        return Ok(listener);
+    }
+    TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await
+}
+
+fn normalize_peer_addr(peer: SocketAddr) -> SocketAddr {
+    match peer {
+        SocketAddr::V6(v6) => match v6.ip().to_ipv4_mapped() {
+            Some(v4) => SocketAddr::new(std::net::IpAddr::V4(v4), v6.port()),
+            None => peer,
+        },
+        SocketAddr::V4(_) => peer,
+    }
+}
+
+async fn spawn_peer_connection(stream: TcpStream, peer: SocketAddr, ctx: Arc<ServerContext>) {
+    let peer = normalize_peer_addr(peer);
+    let Some(guard) = ctx.limiter.try_acquire(peer.ip()) else {
+        let mut stream = stream;
+        tokio::spawn(async move {
+            let _ = write_json_response(
+                &mut stream,
+                503,
+                json_err(503, "too many concurrent connections").1,
+                false,
+            )
+            .await;
+        });
+        return;
+    };
+    tokio::spawn(async move {
+        let _guard = guard;
+        handle_connection(stream, peer, ctx).await;
+    });
+}
+
 async fn start_with_limiter(
     state: SidecarState,
     hub: WsRelayHub,
@@ -130,9 +216,16 @@ async fn start_with_limiter(
     update_global: bool,
     limiter: ConnectionLimiter,
 ) -> std::io::Result<(u16, watch::Sender<bool>)> {
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
-    let listener = TcpListener::bind(addr).await?;
+    let listener = bind_dual_stack_or_v4(port).await?;
     let bound = listener.local_addr()?.port();
+    // 非 Linux 平台（如 macOS/Windows）IPV6_V6ONLY 默认为 true，尝试并行绑定 [::] 兼容 Tailscale IPv6。
+    #[cfg(not(target_os = "linux"))]
+    let listener_v6 = TcpListener::bind(SocketAddr::from(([0u16; 8], bound)))
+        .await
+        .ok();
+    #[cfg(target_os = "linux")]
+    let listener_v6: Option<TcpListener> = None;
+
     let initial_ts = if state.is_isolated() {
         None
     } else {
@@ -158,6 +251,7 @@ async fn start_with_limiter(
     tokio::spawn(async move {
         tracing::info!(
             port = bound,
+            ipv6_extra = listener_v6.is_some(),
             "zhuye-remote-host P2P & mobile web server listening"
         );
         loop {
@@ -168,31 +262,29 @@ async fn start_with_limiter(
                     }
                 }
                 accept = listener.accept() => match accept {
-                    Ok((mut stream, peer)) => {
-                        let Some(guard) = ctx.limiter.try_acquire(peer.ip()) else {
-                            tokio::spawn(async move {
-                                let _ = write_json_response(
-                                    &mut stream,
-                                    503,
-                                    json_err(503, "too many concurrent connections").1,
-                                    false,
-                                )
-                                .await;
-                            });
-                            continue;
-                        };
-                        let c = Arc::clone(&ctx);
-                        tokio::spawn(async move {
-                            let _guard = guard;
-                            handle_connection(stream, peer, c).await;
-                        });
-                    }
+                    Ok((stream, peer)) => spawn_peer_connection(stream, peer, Arc::clone(&ctx)).await,
                     Err(e) if is_transient_accept_error(&e) => {
                         tracing::warn!("remote-host transient accept error: {e}");
                         tokio::time::sleep(Duration::from_millis(50)).await;
                     }
                     Err(e) => {
                         tracing::warn!("remote-host fatal accept error: {e}");
+                        break;
+                    }
+                },
+                accept6 = async {
+                    match listener_v6.as_ref() {
+                        Some(l) => l.accept().await,
+                        None => std::future::pending().await,
+                    }
+                } => match accept6 {
+                    Ok((stream, peer)) => spawn_peer_connection(stream, peer, Arc::clone(&ctx)).await,
+                    Err(e) if is_transient_accept_error(&e) => {
+                        tracing::warn!("remote-host transient ipv6 accept error: {e}");
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                    Err(e) => {
+                        tracing::warn!("remote-host fatal ipv6 accept error: {e}");
                         break;
                     }
                 }
@@ -323,7 +415,26 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
                 }
             };
             let (st, resp, extra) = if parsed.path == "/mobile/api/auth" {
-                handle_mobile_auth(&ctx, peer.ip(), &parsed.headers, ts_live.as_ref(), &body).await
+                let ip = peer.ip();
+                let now = Instant::now();
+                // 修复原因/依据：防止同一来源 IP 对 /mobile/api/auth 暴力爆破口令。
+                if !check_auth_rate_limit(ip, now) {
+                    (
+                        429,
+                        json_err(429, "too many failed auth attempts, retry later").1,
+                        vec![("Retry-After", "60".to_string())],
+                    )
+                } else {
+                    let out =
+                        handle_mobile_auth(&ctx, ip, &parsed.headers, ts_live.as_ref(), &body)
+                            .await;
+                    if out.0 == 200 {
+                        record_auth_result(ip, true, now);
+                    } else if out.0 == 401 || out.0 == 403 {
+                        record_auth_result(ip, false, now);
+                    }
+                    out
+                }
             } else {
                 handle_mobile_logout(peer.ip(), &parsed.headers)
             };

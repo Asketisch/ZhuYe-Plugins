@@ -411,7 +411,7 @@ dependencies = [
 [[package]]
 name = "bm25"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "rankfns",
 ]
@@ -684,7 +684,7 @@ dependencies = [
 [[package]]
 name = "config"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1415,7 +1415,7 @@ dependencies = [
 [[package]]
 name = "fs"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "dirs",
  "rustix 1.1.6",
@@ -1633,7 +1633,7 @@ dependencies = [
 [[package]]
 name = "git"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "libc",
  "pulldown-cmark",
@@ -2443,7 +2443,7 @@ dependencies = [
 [[package]]
 name = "llm"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -2543,7 +2543,7 @@ dependencies = [
 [[package]]
 name = "memory"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "bm25",
  "chrono",
@@ -2551,6 +2551,7 @@ dependencies = [
  "fs2",
  "parking_lot",
  "rusqlite",
+ "sanitize",
  "serde",
  "serde_json",
  "sha2",
@@ -3179,7 +3180,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 [[package]]
 name = "permissions"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "async-trait",
  "fs",
@@ -3400,7 +3401,7 @@ dependencies = [
 [[package]]
 name = "protocol"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3891,7 +3892,7 @@ dependencies = [
 [[package]]
 name = "rollout"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4087,7 +4088,7 @@ dependencies = [
 [[package]]
 name = "sandbox"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "libc",
  "serde",
@@ -4102,7 +4103,7 @@ dependencies = [
 [[package]]
 name = "sanitize"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "regex",
  "serde",
@@ -4132,7 +4133,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 [[package]]
 name = "secrets"
 version = "0.1.33"
-source = "git+https://github.com/Asketisch/ZhuYe.git?rev=cf32c7a05cd5c02c6dab9880339392fa83f6d35e#cf32c7a05cd5c02c6dab9880339392fa83f6d35e"
+source = "git+https://github.com/Asketisch/ZhuYe.git?rev=507ee71b8c1ca6cb86ccee04902d880b9df85b31#507ee71b8c1ca6cb86ccee04902d880b9df85b31"
 dependencies = [
  "aes-gcm",
  "chrono",

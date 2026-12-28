@@ -128,3 +128,27 @@ async fn connection_limiter_returns_503_and_recovers_on_close() {
     );
     let _ = stop_tx.send(true);
 }
+
+#[test]
+fn auth_rate_limiter_blocks_after_five_failures_and_clears_on_success() {
+    use std::time::Instant;
+    let ip = IpAddr::V4(Ipv4Addr::new(100, 64, 9, 9));
+    let base = Instant::now();
+    for _ in 0..super::AUTH_MAX_FAILURES {
+        assert!(super::check_auth_rate_limit(ip, base));
+        super::record_auth_result(ip, false, base);
+    }
+    assert!(
+        !super::check_auth_rate_limit(ip, base + Duration::from_secs(10)),
+        "第 6 次尝试在窗口内应被限流拦截"
+    );
+    // 窗口过期后恢复允许。
+    assert!(super::check_auth_rate_limit(
+        ip,
+        base + super::AUTH_WINDOW + Duration::from_secs(1)
+    ));
+    // 成功登录清零计数。
+    super::record_auth_result(ip, false, base);
+    super::record_auth_result(ip, true, base);
+    assert!(super::check_auth_rate_limit(ip, base));
+}
