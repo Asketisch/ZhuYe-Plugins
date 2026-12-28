@@ -140,7 +140,7 @@ pub fn start_ipc_server(
         use std::os::unix::fs::PermissionsExt;
         use std::os::unix::net::UnixListener;
 
-        let socket_path = dir.join(format!("memory-distill-{pid}.sock"));
+        let socket_path = resolve_unix_socket_path(&dir, user_data_dir, pid)?;
         if socket_path.exists() {
             let _ = std::fs::remove_file(&socket_path);
         }
@@ -235,6 +235,37 @@ fn write_meta_file(path: &Path, meta: &EndpointMeta) -> Result<(), DistillError>
     zhuye_plugin_mcp::atomic_write_bytes_private(path, json.as_bytes())
         .map_err(DistillError::Ipc)?;
     Ok(())
+}
+
+/// 解析 Unix socket 路径；若端点目录路径过长逼近 `SUN_LEN`（macOS 104 / Linux 108），
+/// 回退至系统临时目录下经 `0o700` 收紧的哈希隔离短目录，防止 bind 失败导致 IPC 不可用。
+#[cfg(unix)]
+fn resolve_unix_socket_path(
+    ep_dir: &Path,
+    user_data_dir: &Path,
+    pid: u32,
+) -> Result<PathBuf, DistillError> {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::ffi::OsStrExt;
+
+    const MAX_UNIX_SOCK_BYTES: usize = 100;
+    let direct = ep_dir.join(format!("m-{pid}.sock"));
+    if direct.as_os_str().as_bytes().len() <= MAX_UNIX_SOCK_BYTES {
+        return Ok(direct);
+    }
+
+    let hash = Sha256::digest(user_data_dir.as_os_str().as_bytes());
+    let tag: String = hash[..4].iter().map(|b| format!("{b:02x}")).collect();
+    let short_dir = std::env::temp_dir().join(format!("zmd-{tag}"));
+    zhuye_plugin_mcp::ensure_private_dir(&short_dir).map_err(DistillError::Ipc)?;
+    let fallback = short_dir.join(format!("m-{pid}.sock"));
+    if fallback.as_os_str().as_bytes().len() > MAX_UNIX_SOCK_BYTES {
+        return Err(DistillError::Ipc(format!(
+            "Unix socket 路径仍超过 SUN_LEN 预算: {}",
+            fallback.display()
+        )));
+    }
+    Ok(fallback)
 }
 
 fn handle_stream<S: std::io::Read + std::io::Write>(
@@ -523,5 +554,38 @@ mod tests {
         };
         assert!(send_turn_settled(&data, &wrong_ws_req, Duration::from_millis(300)).is_err());
         assert!(rx.try_recv().is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ipc_long_user_data_dir_avoids_sun_len() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        // 构造超过 Linux 108 / macOS 104 字节 SUN_LEN 的深层目录，模拟 CI E2E 路径。
+        let deep = tmp.path().join("a".repeat(60)).join("b".repeat(60));
+        let ws = tmp.path().join("ws");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::create_dir_all(&ws).unwrap();
+
+        let (tx, mut rx) = mpsc::channel(8);
+        let handle = start_ipc_server(&deep, &ws, tx).expect("长路径下应回退短目录启动成功");
+        let sock_parent = handle.socket_path.as_ref().unwrap().parent().unwrap();
+        assert_eq!(
+            std::fs::metadata(sock_parent).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+
+        let req = TurnSettledIpcRequest {
+            token: None,
+            session_id: "sess-long".into(),
+            turn_id: "turn-long".into(),
+            workspace: ws.display().to_string(),
+            summary: "长路径 IPC 投递测试".into(),
+            tool_calls: 1,
+        };
+        let ack = send_turn_settled(&deep, &req, Duration::from_secs(2)).expect("长路径应投递成功");
+        assert!(ack.accepted);
+        assert!(rx.try_recv().is_ok());
     }
 }

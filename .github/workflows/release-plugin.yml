@@ -183,7 +183,7 @@ jobs:
             if [ -n "$EXTRA" ]; then
               read -r -a EXTRA_ARR <<< "$EXTRA"
             fi
-            ./scripts/build_plugin.sh --plugin "$PLUGIN" --target "$TARGET" --locked --package --out-dir release-assets "${EXTRA_ARR[@]}"
+            ./scripts/build_plugin.sh --plugin "$PLUGIN" --target "$TARGET" --locked --package --out-dir release-assets ${EXTRA_ARR[@]+"${EXTRA_ARR[@]}"}
           fi
           rm -f release-assets/SHA256SUMS.txt
           ARCHIVE_PATH="$(find release-assets -maxdepth 1 -name 'zhuye-plugin-*.tar.gz' | head -n 1)"

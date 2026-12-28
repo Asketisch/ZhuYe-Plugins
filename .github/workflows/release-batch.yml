@@ -98,7 +98,7 @@ jobs:
             PKGS+=(cmake build-essential clang libclang-dev)
           fi
           sudo apt-get update
-          sudo apt-get install -y "${PKGS[@]}"
+          sudo apt-get install -y ${PKGS[@]+"${PKGS[@]}"}
       - name: Build & package plugins sequentially
         shell: bash
         env:
