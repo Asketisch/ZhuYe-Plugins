@@ -238,11 +238,22 @@ fn write_meta_file(path: &Path, meta: &EndpointMeta) -> Result<(), DistillError>
 }
 
 /// 解析 Unix socket 路径；若端点目录路径过长逼近 `SUN_LEN`（macOS 104 / Linux 108），
-/// 回退至系统临时目录下经 `0o700` 收紧的哈希隔离短目录，防止 bind 失败导致 IPC 不可用。
+/// 依次回退至 `temp_dir()` 与 POSIX `/tmp` 下经 `0o700` 收紧的哈希隔离短目录，
+/// 防止 CI E2E 沙箱同时重定向 `ZHUYE_HOME` 与 `TMPDIR` 到深层目录时 bind 失败。
 #[cfg(unix)]
 fn resolve_unix_socket_path(
     ep_dir: &Path,
     user_data_dir: &Path,
+    pid: u32,
+) -> Result<PathBuf, DistillError> {
+    resolve_unix_socket_path_with(ep_dir, user_data_dir, &std::env::temp_dir(), pid)
+}
+
+#[cfg(unix)]
+fn resolve_unix_socket_path_with(
+    ep_dir: &Path,
+    user_data_dir: &Path,
+    tmp_dir: &Path,
     pid: u32,
 ) -> Result<PathBuf, DistillError> {
     use sha2::{Digest, Sha256};
@@ -256,16 +267,19 @@ fn resolve_unix_socket_path(
 
     let hash = Sha256::digest(user_data_dir.as_os_str().as_bytes());
     let tag: String = hash[..4].iter().map(|b| format!("{b:02x}")).collect();
-    let short_dir = std::env::temp_dir().join(format!("zmd-{tag}"));
-    zhuye_plugin_mcp::ensure_private_dir(&short_dir).map_err(DistillError::Ipc)?;
-    let fallback = short_dir.join(format!("m-{pid}.sock"));
-    if fallback.as_os_str().as_bytes().len() > MAX_UNIX_SOCK_BYTES {
-        return Err(DistillError::Ipc(format!(
-            "Unix socket 路径仍超过 SUN_LEN 预算: {}",
-            fallback.display()
-        )));
+    for base in [tmp_dir, Path::new("/tmp")] {
+        let short_dir = base.join(format!("zmd-{tag}"));
+        let candidate = short_dir.join(format!("m-{pid}.sock"));
+        if candidate.as_os_str().as_bytes().len() <= MAX_UNIX_SOCK_BYTES {
+            zhuye_plugin_mcp::ensure_private_dir(&short_dir).map_err(DistillError::Ipc)?;
+            return Ok(candidate);
+        }
     }
-    Ok(fallback)
+
+    Err(DistillError::Ipc(format!(
+        "Unix socket 路径超过 SUN_LEN 预算: {}",
+        direct.display()
+    )))
 }
 
 fn handle_stream<S: std::io::Read + std::io::Write>(
@@ -587,5 +601,22 @@ mod tests {
         let ack = send_turn_settled(&deep, &req, Duration::from_secs(2)).expect("长路径应投递成功");
         assert!(ack.accepted);
         assert!(rx.try_recv().is_ok());
+
+        // 模拟 CI 沙箱同时将 TMPDIR 重定向至深层目录：应回退至 /tmp 短目录（使用独立目录避免影响上方活跃 handle）。
+        let deep_other = tmp.path().join("o".repeat(60)).join("p".repeat(60));
+        let deep_tmp = tmp.path().join("t".repeat(95));
+        let sock = resolve_unix_socket_path_with(
+            &endpoints_dir(&deep_other),
+            &deep_other,
+            &deep_tmp,
+            123456,
+        )
+        .expect("超长 TMPDIR 应回退至 /tmp");
+        let sock_str = sock.to_string_lossy();
+        assert!(sock_str.starts_with("/tmp/zmd-"), "got: {sock_str}");
+        assert!(sock_str.len() <= 100, "len={}", sock_str.len());
+        if let Some(p) = sock.parent() {
+            let _ = std::fs::remove_dir_all(p);
+        }
     }
 }
