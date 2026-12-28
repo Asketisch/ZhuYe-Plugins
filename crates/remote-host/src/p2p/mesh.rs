@@ -367,7 +367,9 @@ pub async fn discover_mesh(
             .iter()
             .filter(|p| p.is_same_user)
             .cloned()
-            .map(|p| probe_single_peer(p, port, cfg.auth_token.clone())),
+            // 修复原因/依据：与手动探测一致，确认对端确为 ZhuYe 前不得主动携带本机 auth_token，
+            // 防止同账号设备上的未授权进程窃取本机口令。
+            .map(|p| probe_single_peer(p, port, None)),
     )
     .await;
 

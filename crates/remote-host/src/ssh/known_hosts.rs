@@ -150,6 +150,7 @@ async fn fingerprint_single_line(keygen: &str, raw_line: &str) -> Option<String>
     let mut fp_cmd = tokio::process::Command::new(keygen);
     apply_windows_no_window_tokio(&mut fp_cmd);
     fp_cmd
+        .kill_on_drop(true)
         .args(["-lf", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

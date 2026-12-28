@@ -389,7 +389,13 @@ async fn handle_connection(mut stream: TcpStream, peer: SocketAddr, ctx: Arc<Ser
                 .await;
                 return;
             }
-            let Ok(ws) = tokio_tungstenite::accept_async(stream).await else {
+            // 修复原因/依据：tungstenite 默认 max_message_size 为 64 MiB（remote-ipc 上限的 4 倍），
+            // 此处显式收敛防止单连接缓冲超大消息耗尽内存。
+            let mut ws_cfg = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default();
+            ws_cfg.max_message_size = Some(zhuye_remote_ipc::codec::MAX_REMOTE_IPC_FRAME_BYTES);
+            ws_cfg.max_frame_size = Some(zhuye_remote_ipc::codec::MAX_REMOTE_IPC_FRAME_BYTES);
+            let Ok(ws) = tokio_tungstenite::accept_async_with_config(stream, Some(ws_cfg)).await
+            else {
                 return;
             };
             if parsed.path == "/v1/ws/session" {
