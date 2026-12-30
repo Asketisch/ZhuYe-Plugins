@@ -263,6 +263,19 @@ function renderEmptyChat(title = "开始远程协作", sub = "在下方输入指
   refreshTurnNavigator($("turn-nav"), $("chat-messages"));
 }
 
+function incompleteTurnHint(status) {
+  switch (status) {
+    case "max_iterations":
+      return "本轮已达到迭代次数上限并提前停止，任务可能尚未完成。请先检查改动后再继续或提交。";
+    case "token_budget_exceeded":
+      return "已达到会话 Token 预算上限并提前停止，任务可能尚未完成。";
+    case "stopped":
+      return "本轮提前停止，输出可能不完整。";
+    default:
+      return "";
+  }
+}
+
 function renderSnapshotRecords(records, inFlight) {
   const track = $("chat-messages");
   track.replaceChildren();
@@ -391,6 +404,13 @@ function renderSnapshotRecords(records, inFlight) {
       closeReplayGroup();
       const removed = r.removed_count ?? r.removed_messages ?? 0;
       track.appendChild(el("div", { class: "msg-system", text: `上下文已压缩（移除 ${removed} 条）` }));
+    } else if (r.type === "input_disposition" && r.disposition === "promoted") {
+      const hint = incompleteTurnHint(r.reason);
+      if (hint) {
+        hasContent = true;
+        closeReplayGroup();
+        track.appendChild(el("div", { class: "msg-system", text: hint }));
+      }
     }
   }
   closeReplayGroup();
@@ -458,12 +478,15 @@ function handleEvent(ev) {
       resetStreamBuffers(false);
       updateChatChrome();
       break;
-    case "turn_complete":
+    case "turn_complete": {
       state.running = Boolean(m.has_pending_continuation);
       resetStreamBuffers(true);
+      const hint = incompleteTurnHint(m.status);
+      if (hint) appendSystem(hint);
       updateChatChrome();
       refreshTurnNavigator($("turn-nav"), $("chat-messages"));
       break;
+    }
     case "turn_aborted":
       state.running = false;
       resetStreamBuffers(true);
