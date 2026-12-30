@@ -365,5 +365,6 @@ pub async fn connect_or_resume(
             .and_then(|s| s.started_at.map(|t| t.to_rfc3339())),
         message_count: meta_summary.as_ref().map_or(0, |s| s.message_count),
         title: meta_summary.and_then(|s| s.title),
+        running: false,
     })
 }

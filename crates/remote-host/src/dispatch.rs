@@ -76,6 +76,19 @@ pub async fn handle_request(
                 p2p::client::list_sessions(&endpoint, workspace.as_deref(), limit, offset).await?;
             Ok(SidecarResponse::PeerSessions(list))
         }
+        SidecarRequest::ListPeerLiveSessions { endpoint } => {
+            let list = p2p::client::list_live_sessions(&endpoint).await?;
+            Ok(SidecarResponse::LiveSessions(list))
+        }
+        SidecarRequest::FetchPeerSessionSnapshot {
+            endpoint,
+            sid,
+            workspace,
+        } => {
+            let snap =
+                p2p::client::fetch_session_snapshot(&endpoint, &sid, workspace.as_deref()).await?;
+            Ok(SidecarResponse::Json(snap))
+        }
         SidecarRequest::PeerResumeSession {
             op_id,
             endpoint,
@@ -92,8 +105,8 @@ pub async fn handle_request(
                 op_id.as_deref(),
             )
             .await?;
-            let (host_name, actual_cwd, event_model, meta) = {
-                let g = ctx.p2p.inner_lock().await;
+            let (host_name, actual_cwd, event_model, meta, running) = {
+                let mut g = ctx.p2p.inner_lock().await;
                 let h = g.sessions.get(&connected_sid);
                 let host_name = h.map_or_else(
                     || zhuye_remote_ipc::tailscale_peer_key(&endpoint.node_id),
@@ -105,7 +118,11 @@ pub async fn handle_request(
                     .rollout_cache
                     .get(&connected_sid)
                     .map(|recs| ssh::sessions::summarize_rollout(recs));
-                (host_name, actual_cwd, ev_model, meta)
+                let running = g
+                    .session_running_cache
+                    .remove(&connected_sid)
+                    .unwrap_or(false);
+                (host_name, actual_cwd, ev_model, meta, running)
             };
             Ok(SidecarResponse::ConnectedSession(
                 RemoteConnectedSessionDto {
@@ -124,6 +141,7 @@ pub async fn handle_request(
                         .and_then(|m| m.started_at.map(|t| t.to_rfc3339())),
                     message_count: meta.as_ref().map_or(0, |m| m.message_count),
                     title: meta.and_then(|m| m.title),
+                    running,
                 },
             ))
         }
@@ -358,6 +376,7 @@ pub async fn handle_request(
             let ts_opt = {
                 let mut g = ctx.p2p.inner_lock().await;
                 g.rollout_cache.remove(&sid);
+                g.session_running_cache.remove(&sid);
                 g.sessions.remove(&sid)
             };
             if let Some(h) = ts_opt {

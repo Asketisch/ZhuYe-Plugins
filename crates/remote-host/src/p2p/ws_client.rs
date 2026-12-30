@@ -96,6 +96,8 @@ pub(super) fn to_ws_url(
     let mut query = vec![format!("workspace={}", encode_query_val(cwd))];
     if let Some(sid) = resume_sid.map(str::trim).filter(|s| !s.is_empty()) {
         query.push(format!("session_id={}", encode_query_val(sid)));
+        // 修复原因/依据：携带 live=1 通知对端直接附着已打开的实时会话流，避免重复开新槽或错过正在进行的事件。
+        query.push("live=1".to_string());
     }
     Ok(format!("{ws_base}/v1/ws/session?{}", query.join("&")))
 }
@@ -162,10 +164,23 @@ pub async fn connect_or_resume_ws(
 
     let event_model = crate::ssh::sessions::extract_model_from_events(&pre_events);
     let peer_key = tailscale_peer_key(&endpoint.node_id);
-    let records = if let Some(rsid) = resume_sid.filter(|s| !s.is_empty()) {
-        client::replay_records(endpoint, rsid).await.ok()
+    let (records, is_running) = if let Some(rsid) = resume_sid.filter(|s| !s.is_empty()) {
+        match client::fetch_session_snapshot(endpoint, rsid, Some(clean_cwd)).await {
+            Ok(snap) => {
+                let running = snap
+                    .get("running")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let recs = snap
+                    .get("records")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok());
+                (recs, running)
+            }
+            Err(_) => (client::replay_records(endpoint, rsid).await.ok(), false),
+        }
     } else {
-        None
+        (None, false)
     };
 
     let (sub_tx, mut sub_rx) = mpsc::unbounded_channel::<Submission>();
@@ -186,6 +201,8 @@ pub async fn connect_or_resume_ws(
     {
         let mut g = p2p.inner_lock().await;
         g.sessions.insert(configured_sid.clone(), handle.clone());
+        g.session_running_cache
+            .insert(configured_sid.clone(), is_running);
         if let Some(recs) = records {
             g.rollout_cache.insert(configured_sid.clone(), recs);
         }

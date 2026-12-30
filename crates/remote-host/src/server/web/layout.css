@@ -761,7 +761,7 @@ svg.ico-lg { width: 20px; height: 20px; }
   .seg-nav { display: inline-flex; }
   .mobile-only { display: none !important; }
   .desktop-only:not(.hidden) { display: inline-flex; }
-  .toast { bottom: 26px; }
+  .toast-stack { bottom: 26px; }
 }
 @media (max-width: 859px) {
   .desktop-only { display: none !important; }

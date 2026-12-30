@@ -5,8 +5,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use zhuye_protocol::{RolloutRecord, SessionInfo};
 use zhuye_remote_ipc::{
-    RemoteDirBrowseListing, SharedWorkspaceEntry, TailscalePeerEndpoint, TailscalePeerIdentity,
-    WorkspaceRpcKind,
+    LiveSessionSummary, RemoteDirBrowseListing, SharedWorkspaceEntry, TailscalePeerEndpoint,
+    TailscalePeerIdentity, WorkspaceRpcKind,
 };
 
 use crate::http_client::{p2p_fast_client, p2p_ops_client};
@@ -210,6 +210,64 @@ pub async fn replay_records(
         MAX_P2P_LARGE_RESP_BYTES,
     )
     .await
+}
+
+async fn get_json_with_fallback<T: DeserializeOwned>(
+    ep: &TailscalePeerEndpoint,
+    primary_path: &str,
+    fallback_path: &str,
+    max_bytes: usize,
+) -> Result<T, String> {
+    let send = |path: &str| {
+        let mut req = p2p_fast_client().get(endpoint_url(&ep.base_url, path));
+        if let Some(tok) = ep.auth_token.as_deref().filter(|t| !t.trim().is_empty()) {
+            req = req.bearer_auth(tok);
+        }
+        req.send()
+    };
+    let resp = send(primary_path)
+        .await
+        .map_err(|e| format!("连接对端 {} ({}) 失败: {e}", ep.display_name, ep.base_url))?;
+    // 修复原因/依据：旧版本对端未暴露 /v1/live-sessions 与 /v1/sessions/{sid}/snapshot 时回退到 /mobile/api/* 路由，保持跨版本兼容。
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        let fb_resp = send(fallback_path)
+            .await
+            .map_err(|e| format!("连接对端 {} ({}) 失败: {e}", ep.display_name, ep.base_url))?;
+        return decode_response(fb_resp, max_bytes).await;
+    }
+    decode_response(resp, max_bytes).await
+}
+
+/// 拉取对端当前已打开的实时会话摘要列表（优先 `/v1/live-sessions`，404 时回退 `/mobile/api/live-sessions`）。
+pub async fn list_live_sessions(
+    ep: &TailscalePeerEndpoint,
+) -> Result<Vec<LiveSessionSummary>, String> {
+    get_json_with_fallback(
+        ep,
+        "/v1/live-sessions",
+        "/mobile/api/live-sessions",
+        MAX_P2P_SMALL_RESP_BYTES,
+    )
+    .await
+}
+
+/// 拉取对端指定会话快照（优先 `/v1/sessions/{sid}/snapshot`，404 时回退 `/mobile/api/sessions/{sid}/snapshot`）。
+pub async fn fetch_session_snapshot(
+    ep: &TailscalePeerEndpoint,
+    sid: &str,
+    workspace: Option<&str>,
+) -> Result<Value, String> {
+    let encoded_sid = encode_query_val(sid);
+    let suffix = match workspace
+        .map(|s| s.trim_matches(['\r', '\n', '\0']))
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(ws) => format!("?workspace={}", encode_query_val(ws)),
+        None => String::new(),
+    };
+    let primary = format!("/v1/sessions/{encoded_sid}/snapshot{suffix}");
+    let fallback = format!("/mobile/api/sessions/{encoded_sid}/snapshot{suffix}");
+    get_json_with_fallback(ep, &primary, &fallback, MAX_P2P_LARGE_RESP_BYTES).await
 }
 
 /// 分发所有 `/v1/{fs,search,git}/*` 工作区透明代理调用。

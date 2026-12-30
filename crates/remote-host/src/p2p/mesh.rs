@@ -28,6 +28,7 @@ pub(crate) struct P2pManagerInner {
     pub endpoints: HashMap<String, TailscalePeerEndpoint>,
     pub sessions: HashMap<String, Arc<TailscaleSessionHandle>>,
     pub rollout_cache: HashMap<String, Vec<zhuye_protocol::RolloutRecord>>,
+    pub session_running_cache: HashMap<String, bool>,
 }
 
 impl P2pManager {

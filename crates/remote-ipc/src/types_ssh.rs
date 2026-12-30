@@ -251,6 +251,8 @@ pub struct RemoteConnectedSessionDto {
     pub message_count: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(default)]
+    pub running: bool,
 }
 
 /// 上游预编译 `zhuye` CLI 归档格式。

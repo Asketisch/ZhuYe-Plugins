@@ -94,7 +94,7 @@ class ChangedPluginsAndMatrixTest(unittest.TestCase):
         self.assertEqual(len(kms["matrix"]), 6)
 
         rc = resolve_release_matrix.resolve_plugin_release(plugin="remote-connect")
-        self.assertEqual(rc["tag"], "remote-connect-v0.1.6")
+        self.assertEqual(rc["tag"], "remote-connect-v0.1.7")
         self.assertEqual(len(rc["matrix"]), 6)
 
         demo = resolve_release_matrix.resolve_plugin_release(plugin="plugin-demo")

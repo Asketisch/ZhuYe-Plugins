@@ -6,7 +6,9 @@ use zhuye_remote_ipc::{HostReverseReq, HostReverseResp, TailscaleStatus};
 
 use super::ServerContext;
 use super::auth::json_err;
-use super::mobile_api::{build_identity_json, build_status_json};
+use super::mobile_api::{
+    build_identity_json, build_status_json, fetch_live_sessions_json, fetch_session_snapshot_json,
+};
 
 pub(super) async fn dispatch_http(
     ctx: &ServerContext,
@@ -22,8 +24,10 @@ pub(super) async fn dispatch_http(
         "/v1/workspaces",
         "/v1/fs/browse",
         "/v1/sessions",
+        "/v1/live-sessions",
     ];
-    if get_only.contains(&path) && method != "GET" {
+    let is_snapshot_route = path.starts_with("/v1/sessions/") && path.ends_with("/snapshot");
+    if (get_only.contains(&path) || is_snapshot_route) && method != "GET" {
         return json_err(405, &format!("method {method} not allowed; use GET {path}"));
     }
 
@@ -32,6 +36,14 @@ pub(super) async fn dispatch_http(
         // 复用 mobile_api::build_status_json，确保 share_workspaces=false 时脱敏路径与会话 ID。
         ("GET", "/status") => build_status_json(ctx).await,
         ("GET", "/v1/identity") => build_identity_json(ctx, ts_live).await,
+        ("GET", "/v1/live-sessions") => fetch_live_sessions_json(ctx).await,
+        ("GET", _) if is_snapshot_route => {
+            let sid = path
+                .strip_prefix("/v1/sessions/")
+                .and_then(|s| s.strip_suffix("/snapshot"))
+                .unwrap_or("");
+            fetch_session_snapshot_json(ctx, sid, query).await
+        }
         ("GET", "/v1/workspaces") => {
             if !cfg.share_workspaces {
                 return (200, "[]".to_string());

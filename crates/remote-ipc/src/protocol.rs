@@ -101,6 +101,16 @@ pub enum SidecarRequest {
         limit: Option<usize>,
         offset: Option<usize>,
     },
+    /// 拉取同账号 Tailscale 对端当前打开的前台 / 后台 / 托管实时会话摘要。
+    ListPeerLiveSessions {
+        endpoint: TailscalePeerEndpoint,
+    },
+    /// 拉取同账号 Tailscale 对端指定会话快照（历史记录、运行态、挂起交互与在途预览）。
+    FetchPeerSessionSnapshot {
+        endpoint: TailscalePeerEndpoint,
+        sid: String,
+        workspace: Option<String>,
+    },
     PeerResumeSession {
         op_id: Option<String>,
         endpoint: TailscalePeerEndpoint,
@@ -308,6 +318,7 @@ pub enum SidecarResponse {
     DiscoveredPeer(Box<DiscoveredTailscalePeer>),
     DirListing(RemoteDirBrowseListing),
     PeerSessions(Vec<SessionInfo>),
+    LiveSessions(Vec<LiveSessionSummary>),
     OptionalEndpoint(Option<TailscalePeerEndpoint>),
     Hosts(Vec<RemoteHost>),
     HostKeyCheck(HostKeyCheckOutcome),

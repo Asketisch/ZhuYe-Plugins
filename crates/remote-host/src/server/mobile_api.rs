@@ -232,6 +232,54 @@ pub(super) fn is_allowed_qr_host(parsed: &url::Url, known_hosts: &[String]) -> b
     })
 }
 
+/// 聚合共享工作区内的实时活跃会话列表 JSON（供 `/v1/live-sessions` 与 `/mobile/api/live-sessions` 复用）。
+pub(super) async fn fetch_live_sessions_json(ctx: &ServerContext) -> (u16, String) {
+    let cfg = ctx.state.config();
+    if !cfg.share_workspaces {
+        return json_err(403, "workspace sharing is disabled on this device");
+    }
+    match ctx.state.call_host(HostReverseReq::ListLiveSessions).await {
+        Ok(HostReverseResp::LiveSessions(list)) => (
+            200,
+            serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string()),
+        ),
+        Ok(_) => (200, "[]".to_string()),
+        Err(e) => json_err(500, &e),
+    }
+}
+
+/// 聚合指定会话快照 JSON（供 `/v1/sessions/{sid}/snapshot` 与 `/mobile/api/sessions/{sid}/snapshot` 复用）。
+pub(super) async fn fetch_session_snapshot_json(
+    ctx: &ServerContext,
+    sid: &str,
+    query: &HashMap<String, String>,
+) -> (u16, String) {
+    let cfg = ctx.state.config();
+    if !cfg.share_workspaces {
+        return json_err(403, "workspace sharing is disabled on this device");
+    }
+    let sid = sid.trim();
+    if sid.is_empty() || sid.contains('/') {
+        return json_err(400, "invalid session id");
+    }
+    let workspace = query
+        .get("workspace")
+        .map(|s| s.trim_matches(['\r', '\n', '\0']).to_string())
+        .filter(|s| !s.trim().is_empty());
+    match ctx
+        .state
+        .call_host(HostReverseReq::GetSessionSnapshot {
+            sid: sid.to_string(),
+            workspace,
+        })
+        .await
+    {
+        Ok(HostReverseResp::Json(v)) => (200, v.to_string()),
+        Ok(_) => json_err(500, "unexpected host reply for session snapshot"),
+        Err(e) => json_err(500, &e),
+    }
+}
+
 pub(super) async fn dispatch_mobile_api(
     ctx: &ServerContext,
     peer_ip: IpAddr,
@@ -278,47 +326,13 @@ pub(super) async fn dispatch_mobile_api(
             });
             (200, payload.to_string())
         }
-        "/mobile/api/live-sessions" => {
-            if !cfg.share_workspaces {
-                return json_err(403, "workspace sharing is disabled on this device");
-            }
-            match ctx.state.call_host(HostReverseReq::ListLiveSessions).await {
-                Ok(HostReverseResp::LiveSessions(list)) => (
-                    200,
-                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string()),
-                ),
-                Ok(_) => (200, "[]".to_string()),
-                Err(e) => json_err(500, &e),
-            }
-        }
+        "/mobile/api/live-sessions" => fetch_live_sessions_json(ctx).await,
         _ if path.starts_with("/mobile/api/sessions/") && path.ends_with("/snapshot") => {
-            if !cfg.share_workspaces {
-                return json_err(403, "workspace sharing is disabled on this device");
-            }
             let sid = path
                 .strip_prefix("/mobile/api/sessions/")
                 .and_then(|s| s.strip_suffix("/snapshot"))
-                .unwrap_or("")
-                .trim();
-            if sid.is_empty() || sid.contains('/') {
-                return json_err(400, "invalid session id");
-            }
-            let workspace = query
-                .get("workspace")
-                .map(|s| s.trim_matches(['\r', '\n', '\0']).to_string())
-                .filter(|s| !s.trim().is_empty());
-            match ctx
-                .state
-                .call_host(HostReverseReq::GetSessionSnapshot {
-                    sid: sid.to_string(),
-                    workspace,
-                })
-                .await
-            {
-                Ok(HostReverseResp::Json(v)) => (200, v.to_string()),
-                Ok(_) => json_err(500, "unexpected host reply for session snapshot"),
-                Err(e) => json_err(500, &e),
-            }
+                .unwrap_or("");
+            fetch_session_snapshot_json(ctx, sid, query).await
         }
         _ => json_err(404, "unknown mobile api route"),
     }

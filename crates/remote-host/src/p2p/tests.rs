@@ -249,3 +249,59 @@ async fn mcp_probe_rejects_non_tailscale_and_manual_probe_never_leaks_local_toke
     assert!(!super::probe::is_tailscale_host("192.168.1.1"));
     assert!(!super::probe::is_tailscale_host("evil.example"));
 }
+
+#[tokio::test]
+async fn list_live_sessions_falls_back_to_mobile_api_on_404() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        for _ in 0..2 {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let mut buf = [0u8; 1024];
+            let n = stream.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let resp = if req.starts_with("GET /v1/live-sessions ") {
+                "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_string()
+            } else if req.starts_with("GET /mobile/api/live-sessions ") {
+                let body = serde_json::json!([{
+                    "sessionId": "live-fb-1",
+                    "title": "Running remotely",
+                    "workspace": "/mock/proj",
+                    "model": "gpt-test",
+                    "slot": "foreground",
+                    "running": true,
+                    "pendingCount": 0,
+                    "permissionMode": "auto",
+                    "readonly": false
+                }])
+                .to_string();
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else {
+                "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_string()
+            };
+            let _ = stream.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let ep = zhuye_remote_ipc::TailscalePeerEndpoint {
+        node_id: "node-fb".into(),
+        display_name: "peer-fb".into(),
+        dns_name: "peer-fb.tail.ts.net".into(),
+        owner_login: "user@example.com".into(),
+        base_url: format!("http://127.0.0.1:{port}"),
+        auth_token: Some("tok".into()),
+    };
+    let list = super::client::list_live_sessions(&ep)
+        .await
+        .expect("should fall back to /mobile/api/live-sessions on 404");
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].session_id, "live-fb-1");
+    assert!(list[0].running);
+}

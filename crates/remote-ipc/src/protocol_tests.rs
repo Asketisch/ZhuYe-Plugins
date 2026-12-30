@@ -23,6 +23,17 @@ async fn sidecar_and_reverse_response_variants_roundtrip_without_serde_tag_error
             ..Default::default()
         }]),
         SidecarResponse::PeerSessions(vec![]),
+        SidecarResponse::LiveSessions(vec![LiveSessionSummary {
+            session_id: "sid-live".into(),
+            title: "Active chat".into(),
+            workspace: "/tmp/proj".into(),
+            model: "gpt-test".into(),
+            slot: "foreground".into(),
+            running: true,
+            pending_count: 1,
+            permission_mode: Some("auto".into()),
+            readonly: false,
+        }]),
         SidecarResponse::OptionalEndpoint(None),
         SidecarResponse::RemoteSessions(vec![]),
         SidecarResponse::HistorySessions(vec![]),
@@ -36,6 +47,7 @@ async fn sidecar_and_reverse_response_variants_roundtrip_without_serde_tag_error
             started_at_rfc3339: None,
             message_count: 1,
             title: Some("hello".into()),
+            running: true,
         }),
         SidecarResponse::RawCmdOutput {
             code: Some(0),

@@ -1,18 +1,19 @@
 import { createWorkspaceAndTerminal } from "/mobile/app_workspace.js";
 import {
   copyToClipboard,
+  createActivityGroup,
   createAssistantTurn,
-  createThinkingCard,
-  createToolCard,
   createUserTurn,
   el,
   extractTextFromContent,
+  hasGoalContinuationMarker,
   refreshTurnNavigator,
   renderPendingDock,
+  stripInjectedSystemBlocks,
 } from "/mobile/chat_items.js";
 import { hydrateIcons, icon } from "/mobile/icons.js";
 import { openPromptModal, openWorkspacePickerModal } from "/mobile/modals.js";
-import { createToastStack, scrambleText, staggerReveal, syncSegIndicator } from "/mobile/motion.js";
+import { createToastStack, staggerReveal, syncSegIndicator } from "/mobile/motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -86,12 +87,7 @@ function setConn(status, sub) {
   const dots = $("conn-dots");
   dots.setAttribute("data-state", status);
   if (sub !== undefined) {
-    const subEl = $("topbar-sub");
-    if (status === "ok" && subEl.textContent !== sub) {
-      scrambleText(subEl, sub, { duration: 320 });
-    } else {
-      subEl.textContent = sub;
-    }
+    $("topbar-sub").textContent = sub;
   }
 }
 
@@ -215,34 +211,43 @@ function updateChatChrome() {
   else $("topbar-title").textContent = "ZhuYe Remote";
 }
 
-function ensureToolGroup() {
+function ensureActivityGroup(live = false) {
   const track = $("chat-messages");
-  if (state.lastToolGroup && track.lastElementChild === state.lastToolGroup) {
+  if (state.lastToolGroup && track.lastElementChild === state.lastToolGroup.el) {
     return state.lastToolGroup;
   }
-  const grp = el("div", { class: "tool-group" });
-  track.appendChild(grp);
+  const grp = createActivityGroup({ live, onCopy: (t) => copyToClipboard(t, toast) });
+  track.appendChild(grp.el);
   state.lastToolGroup = grp;
   return grp;
 }
 
-function resetStreamBuffers() {
+function sealActivityGroup(finishRunningTools = false) {
+  if (state.streamThink) {
+    state.streamThink.finish();
+    state.streamThink = null;
+  }
+  if (state.lastToolGroup) {
+    state.lastToolGroup.finish({ finishRunningTools });
+    state.lastToolGroup = null;
+  }
+}
+
+function resetStreamBuffers(finishRunningTools = false) {
   if (state.streamTurn) state.streamTurn.finish();
-  if (state.streamThink) state.streamThink.finish();
+  sealActivityGroup(finishRunningTools);
   state.streamTurn = null;
-  state.streamThink = null;
-  state.lastToolGroup = null;
   state.toolCards.clear();
 }
 
 function appendSystem(text) {
-  state.lastToolGroup = null;
+  sealActivityGroup(false);
   $("chat-messages").appendChild(el("div", { class: "msg-system", text }));
   scrollChatBottom();
 }
 
 function appendError(text) {
-  state.lastToolGroup = null;
+  sealActivityGroup(false);
   $("chat-messages").appendChild(el("div", { class: "msg-error" }, icon("alert", "ico-sm"), el("span", { text })));
   scrollChatBottom();
 }
@@ -261,53 +266,166 @@ function renderEmptyChat(title = "开始远程协作", sub = "在下方输入指
 function renderSnapshotRecords(records, inFlight) {
   const track = $("chat-messages");
   track.replaceChildren();
-  resetStreamBuffers();
+  resetStreamBuffers(false);
   state.turnCount = 0;
 
   let hasContent = false;
+  const replayToolMap = new Map();
+  let replayGroup = null;
+  const ensureReplayGroup = () => {
+    if (replayGroup && track.lastElementChild === replayGroup.el) return replayGroup;
+    replayGroup = createActivityGroup({ live: false, onCopy: (t) => copyToClipboard(t, toast) });
+    track.appendChild(replayGroup.el);
+    return replayGroup;
+  };
+  const closeReplayGroup = () => {
+    if (replayGroup) {
+      replayGroup.finish({ finishRunningTools: false });
+      replayGroup = null;
+    }
+  };
+
   for (const r of records || []) {
     if (r.type === "message") {
-      const text = extractTextFromContent(r.content);
-      if (!text.trim()) continue;
-      hasContent = true;
-      state.lastToolGroup = null;
       if (r.role === "user") {
-        track.appendChild(createUserTurn(text, false, state.turnCount++));
+        const raw = extractTextFromContent(r.content);
+        const cleaned = stripInjectedSystemBlocks(raw);
+        if (!cleaned) {
+          // 仅含 /goal 自动续跑注入时渲染单行轻提示；其余系统提醒（如污点追踪）静默跳过且不打断当前活动组。
+          if (hasGoalContinuationMarker(raw)) {
+            hasContent = true;
+            closeReplayGroup();
+            track.appendChild(el("div", { class: "msg-system", text: "Goal 校验未通过，自动进入下一轮继续执行" }));
+          }
+          continue;
+        }
+        hasContent = true;
+        closeReplayGroup();
+        track.appendChild(createUserTurn(cleaned, false, state.turnCount++));
       } else if (r.role === "assistant") {
-        track.appendChild(createAssistantTurn(text, { onCopy: (t) => copyToClipboard(t, toast) }).el);
+        if (Array.isArray(r.content)) {
+          for (const blk of r.content) {
+            if (!blk || typeof blk !== "object") continue;
+            if (blk.type === "thinking" && (blk.text || blk.thinking)) {
+              hasContent = true;
+              ensureReplayGroup().addThinking(blk.text || blk.thinking, false);
+            } else if (blk.type === "tool_use") {
+              hasContent = true;
+              const callId = blk.id || blk.call_id || "";
+              const card = ensureReplayGroup().addTool({
+                toolName: blk.name || "tool",
+                args: blk.args ?? blk.input ?? null,
+                phase: "done",
+                onCopy: (t) => copyToClipboard(t, toast),
+              });
+              if (callId) replayToolMap.set(callId, card);
+            } else if (blk.type === "text") {
+              const cleaned = stripInjectedSystemBlocks(blk.text || "");
+              if (cleaned) {
+                hasContent = true;
+                closeReplayGroup();
+                track.appendChild(createAssistantTurn(cleaned, { onCopy: (t) => copyToClipboard(t, toast) }).el);
+              }
+            }
+          }
+        } else {
+          const cleaned = stripInjectedSystemBlocks(extractTextFromContent(r.content));
+          if (cleaned) {
+            hasContent = true;
+            closeReplayGroup();
+            track.appendChild(createAssistantTurn(cleaned, { onCopy: (t) => copyToClipboard(t, toast) }).el);
+          }
+        }
+      } else if (r.role === "tool") {
+        if (Array.isArray(r.content)) {
+          for (const blk of r.content) {
+            if (!blk || typeof blk !== "object" || blk.type !== "tool_result") continue;
+            const callId = blk.call_id || blk.tool_use_id || "";
+            const out = blk.output || { content: blk.content, is_error: blk.is_error };
+            const card = callId ? replayToolMap.get(callId) : null;
+            if (card) {
+              card.complete({
+                output: out.content ?? "",
+                isError: Boolean(out.is_error),
+                elapsedMs: out.elapsed_ms ?? null,
+              });
+            }
+          }
+        }
       } else if (r.role === "system") {
-        appendSystem(text);
+        const cleaned = stripInjectedSystemBlocks(extractTextFromContent(r.content));
+        if (cleaned) {
+          hasContent = true;
+          closeReplayGroup();
+          track.appendChild(el("div", { class: "msg-system", text: cleaned }));
+        }
       }
     } else if (r.type === "tool_execution") {
+      // 修复原因/依据：RolloutRecord::ToolExecution 仅作生命周期对账（started/completed 成对出现），
+      // 优先更新已由 ToolUse 创建的步骤状态，避免每个工具重复渲染两条空卡片。
+      const callId = r.call_id || "";
+      const existing = callId ? replayToolMap.get(callId) : null;
+      const isDone = r.phase === "completed" || r.phase === "unknown";
+      if (existing) {
+        if (isDone) {
+          existing.complete({
+            isError: r.is_error === true || r.phase === "unknown",
+            elapsedMs: r.elapsed_ms ?? existing.getElapsedMs(),
+          });
+        }
+      } else {
+        hasContent = true;
+        const card = ensureReplayGroup().addTool({
+          toolName: r.tool_name || r.name || "tool",
+          args: r.args || null,
+          phase: isDone ? "done" : "running",
+          elapsedMs: r.elapsed_ms ?? null,
+          output: r.output ?? null,
+          isError: Boolean(r.is_error) || r.phase === "unknown",
+          onCopy: (t) => copyToClipboard(t, toast),
+        });
+        if (callId) replayToolMap.set(callId, card);
+      }
+    } else if (r.type === "compaction" || r.type === "context_compacted") {
       hasContent = true;
-      const card = createToolCard({
-        toolName: r.tool_name || r.name || "tool",
-        args: r.args || null,
-        phase: "done",
-        elapsedMs: r.elapsed_ms ?? null,
-        output: r.output ?? "",
-        isError: Boolean(r.is_error),
-        onCopy: (t) => copyToClipboard(t, toast),
-      });
-      ensureToolGroup().appendChild(card.el);
-    } else if (r.type === "context_compacted") {
-      hasContent = true;
-      appendSystem(`上下文已压缩（移除 ${r.removed_messages || 0} 条）`);
+      closeReplayGroup();
+      const removed = r.removed_count ?? r.removed_messages ?? 0;
+      track.appendChild(el("div", { class: "msg-system", text: `上下文已压缩（移除 ${removed} 条）` }));
+    }
+  }
+  closeReplayGroup();
+
+  // 回放收尾：未被结果覆盖的 running 步骤标记为已完成（若会话仍在运行，将在下面 inFlight 接续）
+  for (const card of replayToolMap.values()) {
+    if (!state.running && card.getPhase() === "running") {
+      card.complete({ isError: true, elapsedMs: card.getElapsedMs() });
     }
   }
 
-  if (inFlight && (inFlight.thinking_text || inFlight.assistant_text || (inFlight.tool_calls || []).length)) {
+  const inFlightTools = Array.isArray(inFlight?.tool_calls) ? inFlight.tool_calls : [];
+  if (inFlight && (inFlight.thinking_text || inFlight.assistant_text || inFlightTools.length)) {
     hasContent = true;
     if (inFlight.user_text) {
-      state.lastToolGroup = null;
-      track.appendChild(createUserTurn(inFlight.user_text, false, state.turnCount++));
+      const uText = stripInjectedSystemBlocks(inFlight.user_text);
+      if (uText) track.appendChild(createUserTurn(uText, false, state.turnCount++));
     }
-    if (inFlight.thinking_text) {
-      const tc = createThinkingCard(inFlight.thinking_text, true);
-      state.streamThink = tc;
-      track.appendChild(tc.el);
+    if (inFlight.thinking_text || inFlightTools.length) {
+      const grp = ensureActivityGroup(true);
+      if (inFlight.thinking_text) {
+        state.streamThink = grp.addThinking(inFlight.thinking_text, !inFlight.assistant_text && !inFlightTools.length);
+      }
+      for (const tc of inFlightTools) {
+        const card = grp.addTool({
+          toolName: tc.tool_name || "tool",
+          phase: tc.done ? "done" : "running",
+          isError: Boolean(tc.is_error),
+          onCopy: (t) => copyToClipboard(t, toast),
+        });
+        if (tc.call_id) state.toolCards.set(tc.call_id, card);
+      }
     }
     if (inFlight.assistant_text) {
+      sealActivityGroup(false);
       const at = createAssistantTurn(inFlight.assistant_text, { streaming: true, onCopy: (t) => copyToClipboard(t, toast) });
       state.streamTurn = at;
       track.appendChild(at.el);
@@ -337,18 +455,18 @@ function handleEvent(ev) {
       break;
     case "turn_started":
       state.running = true;
-      resetStreamBuffers();
+      resetStreamBuffers(false);
       updateChatChrome();
       break;
     case "turn_complete":
-      state.running = false;
-      resetStreamBuffers();
+      state.running = Boolean(m.has_pending_continuation);
+      resetStreamBuffers(true);
       updateChatChrome();
       refreshTurnNavigator($("turn-nav"), $("chat-messages"));
       break;
     case "turn_aborted":
       state.running = false;
-      resetStreamBuffers();
+      resetStreamBuffers(true);
       appendSystem(`回合已中止 · ${m.reason || "stopped"}`);
       updateChatChrome();
       break;
@@ -357,18 +475,15 @@ function handleEvent(ev) {
       break;
     case "thinking_delta":
       clearEmptyIfPresent();
-      state.lastToolGroup = null;
       if (!state.streamThink) {
-        state.streamThink = createThinkingCard("", true);
-        $("chat-messages").appendChild(state.streamThink.el);
+        state.streamThink = ensureActivityGroup(true).addThinking("", true);
       }
       state.streamThink.appendDelta(m.delta || "");
       scrollChatBottom();
       break;
     case "agent_message_delta":
       clearEmptyIfPresent();
-      if (state.streamThink) { state.streamThink.finish(); state.streamThink = null; }
-      state.lastToolGroup = null;
+      sealActivityGroup(false);
       if (!state.streamTurn) {
         state.streamTurn = createAssistantTurn("", { streaming: true, onCopy: (t) => copyToClipboard(t, toast) });
         $("chat-messages").appendChild(state.streamTurn.el);
@@ -378,29 +493,38 @@ function handleEvent(ev) {
       break;
     case "agent_message":
       clearEmptyIfPresent();
-      if (state.streamThink) { state.streamThink.finish(); state.streamThink = null; }
-      state.lastToolGroup = null;
+      sealActivityGroup(false);
       if (state.streamTurn) {
         state.streamTurn.setText(m.text || "", false);
         state.streamTurn = null;
       } else {
-        $("chat-messages").appendChild(createAssistantTurn(m.text || "", { onCopy: (t) => copyToClipboard(t, toast) }).el);
+        const cleaned = stripInjectedSystemBlocks(m.text || "");
+        if (cleaned) {
+          $("chat-messages").appendChild(createAssistantTurn(cleaned, { onCopy: (t) => copyToClipboard(t, toast) }).el);
+        }
       }
       scrollChatBottom();
       break;
     case "tool_call_begin": {
       clearEmptyIfPresent();
-      if (state.streamThink) { state.streamThink.collapseIfUnpinned(); }
+      if (state.streamThink) {
+        state.streamThink.finish();
+        state.streamThink = null;
+      }
       if (state.streamTurn) { state.streamTurn.finish(); state.streamTurn = null; }
-      const card = createToolCard({
+      const card = ensureActivityGroup(true).addTool({
         toolName: m.tool_name || "tool",
         args: m.args || {},
         phase: "running",
         onCopy: (t) => copyToClipboard(t, toast),
       });
-      state.toolCards.set(m.call_id, card);
-      ensureToolGroup().appendChild(card.el);
+      if (m.call_id) state.toolCards.set(m.call_id, card);
       scrollChatBottom();
+      break;
+    }
+    case "tool_call_args_delta": {
+      const card = state.toolCards.get(m.call_id);
+      if (card) card.appendArgsDelta(m.delta || "");
       break;
     }
     case "tool_call_output_delta": {
@@ -469,11 +593,14 @@ function handleEvent(ev) {
         const subId = m.payload.submission_id;
         if (!subId || !state.seenSubmissions.has(subId)) {
           if (subId) rememberSubmission(subId);
-          clearEmptyIfPresent();
-          state.lastToolGroup = null;
-          $("chat-messages").appendChild(createUserTurn(m.payload.text, false, state.turnCount++));
-          refreshTurnNavigator($("turn-nav"), $("chat-messages"));
-          scrollChatBottom();
+          const cleaned = stripInjectedSystemBlocks(m.payload.text);
+          if (cleaned) {
+            clearEmptyIfPresent();
+            sealActivityGroup(false);
+            $("chat-messages").appendChild(createUserTurn(cleaned, Boolean(m.payload.is_steer), state.turnCount++));
+            refreshTurnNavigator($("turn-nav"), $("chat-messages"));
+            scrollChatBottom();
+          }
         }
       }
       break;
@@ -751,7 +878,7 @@ function submitComposer(isSteer) {
     : sendOp({ type: "user_input", items: [{ type: "text", text }], thread_settings: {} }, id);
   if (sent) {
     clearEmptyIfPresent();
-    state.lastToolGroup = null;
+    sealActivityGroup(false);
     $("chat-messages").appendChild(createUserTurn(text, isSteer, state.turnCount++));
     refreshTurnNavigator($("turn-nav"), $("chat-messages"));
     inp.value = "";

@@ -206,13 +206,27 @@ async fn token_only_auth_and_mobile_web_cookie_csrf_and_toggle() {
     assert!(redir.contains("Location: /mobile\r\n"));
     assert!(redir.contains("HttpOnly; SameSite=Strict; Path=/"));
 
-    // 5) 携带 Cookie 可访问实时会话与二维码 SVG 接口。
+    // 5) 携带 Cookie 可访问实时会话与二维码 SVG 接口（同时校验 /v1/live-sessions）。
     let live = send_raw_http(
         port,
         "GET /mobile/api/live-sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: zhuye_mobile_auth=MOB-TOK\r\nConnection: close\r\n\r\n",
     )
     .await;
     assert!(live.starts_with("HTTP/1.1 200 OK") && live.contains("live-1"));
+
+    let v1_live = send_raw_http(
+        port,
+        "GET /v1/live-sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer MOB-TOK\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(v1_live.starts_with("HTTP/1.1 200 OK") && v1_live.contains("live-1"));
+
+    let v1_bad_method = send_raw_http(
+        port,
+        "POST /v1/live-sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer MOB-TOK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(v1_bad_method.starts_with("HTTP/1.1 405 Method Not Allowed"));
 
     let qr = send_raw_http(
         port,
